@@ -1,0 +1,150 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import clsx from "clsx";
+import { useShop, useHydrated } from "@/lib/store";
+import { formatPrice } from "@/lib/currency";
+import type { Address, Order, OrderStatus } from "@/lib/types";
+import { EmptyState, PageHero } from "@/components/ui";
+import { Check, Pin, Trash } from "@/components/Icons";
+
+const STEPS: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered"];
+
+function Tracker({ status }: { status: OrderStatus }) {
+  if (status === "Cancelled") return <p className="text-sm font-semibold text-[#7A2E2E]">This order was cancelled.</p>;
+  const idx = STEPS.indexOf(status);
+  return (
+    <ol className="flex items-center" aria-label={`Order status: ${status}`}>
+      {STEPS.map((s, i) => (
+        <li key={s} className="flex flex-1 items-center last:flex-none">
+          <span className="flex flex-col items-center gap-1">
+            <span className={clsx("grid h-7 w-7 place-items-center rounded-full text-xs font-bold", i <= idx ? "bg-gold text-ink" : "bg-page text-muted")}>{i <= idx ? <Check size={14} /> : i + 1}</span>
+            <span className={clsx("text-[11px]", i <= idx ? "font-semibold" : "text-muted")}>{s}</span>
+          </span>
+          {i < STEPS.length - 1 && <span className={clsx("mx-1 mb-5 h-0.5 flex-1", i < idx ? "bg-gold" : "bg-page")} />}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function OrderCard({ o }: { o: Order }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="font-mono font-bold">{o.id}</p>
+          <p className="text-xs text-muted">{new Date(o.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} · {o.items.reduce((s, i) => s + i.qty, 0)} items</p>
+        </div>
+        <span className="font-serif text-lg font-bold">{formatPrice(o.total)}</span>
+      </div>
+      <div className="mt-5"><Tracker status={o.status} /></div>
+      <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-4 text-sm font-semibold underline">{open ? "Hide details" : "View details"}</button>
+      {open && (
+        <div className="mt-3 grid gap-4 border-t border-ink/10 pt-3 text-sm sm:grid-cols-2">
+          <ul>{o.items.map((i) => <li key={i.id}>{i.title} × {i.qty}</li>)}</ul>
+          <p className="text-muted">{o.shippingMethod}<br />{o.paymentMethod}<br />{o.address.city}, {o.address.country}</p>
+        </div>
+      )}
+    </li>
+  );
+}
+
+const EMPTY: Omit<Address, "id"> = { name: "", phone: "", line1: "", line2: "", city: "", state: "", postcode: "", country: "India" };
+
+function Addresses() {
+  const addresses = useShop((s) => s.addresses);
+  const save = useShop((s) => s.saveAddress);
+  const del = useShop((s) => s.deleteAddress);
+  const [edit, setEdit] = useState<(Omit<Address, "id"> & { id?: string }) | null>(null);
+  const [err, setErr] = useState("");
+
+  return (
+    <div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {addresses.map((a) => (
+          <div key={a.id} className="card p-5 text-sm">
+            <p className="flex items-center gap-2 font-semibold"><Pin size={16} className="text-gold-dark" /> {a.name}</p>
+            <p className="mt-2 text-ink/80">{a.line1}{a.line2 && `, ${a.line2}`}<br />{a.city}, {a.state} {a.postcode}<br />{a.country} · {a.phone}</p>
+            <div className="mt-3 flex gap-3">
+              <button onClick={() => setEdit(a)} className="font-semibold underline">Edit</button>
+              <button onClick={() => del(a.id)} className="inline-flex items-center gap-1 text-[#7A2E2E]"><Trash size={14} /> Delete</button>
+            </div>
+          </div>
+        ))}
+        {!edit && <button onClick={() => setEdit(EMPTY)} className="grid min-h-[140px] place-items-center rounded-3xl border-2 border-dashed border-ink/15 text-sm font-semibold hover:border-gold">+ Add a new address</button>}
+      </div>
+      {edit && (
+        <form
+          className="card mt-6 grid gap-4 p-6 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!edit.name || !edit.line1 || !edit.city || !edit.postcode || !edit.phone) return setErr("Please fill in name, phone, address, city and postcode.");
+            save(edit); setEdit(null); setErr("");
+          }}
+        >
+          <h3 className="text-xl font-bold sm:col-span-2">{edit.id ? "Edit address" : "New address"}</h3>
+          {(["name", "phone", "line1", "line2", "city", "state", "postcode", "country"] as const).map((k) => (
+            <div key={k} className={k === "line1" || k === "line2" ? "sm:col-span-2" : ""}>
+              <label htmlFor={`ad-${k}`} className="label">{{ name: "Full name", phone: "Phone", line1: "Address", line2: "Apartment / landmark", city: "City", state: "State", postcode: "Postcode", country: "Country" }[k]}</label>
+              <input id={`ad-${k}`} value={edit[k] ?? ""} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} className="input" />
+            </div>
+          ))}
+          {err && <p role="alert" className="text-sm text-[#7A2E2E] sm:col-span-2">{err}</p>}
+          <div className="flex gap-3 sm:col-span-2"><button className="btn-gold">Save address</button><button type="button" onClick={() => setEdit(null)} className="btn-ghost">Cancel</button></div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export default function AccountPage() {
+  const hydrated = useHydrated((s) => s.hydrated);
+  const user = useShop((s) => s.user);
+  const logout = useShop((s) => s.logout);
+  const orders = useShop((s) => s.orders);
+  const wish = useShop((s) => s.wishlist.length);
+  const router = useRouter();
+  const [tab, setTab] = useState<"orders" | "addresses">("orders");
+  const [trackId, setTrackId] = useState("");
+  const [tracked, setTracked] = useState<Order | null | undefined>(undefined);
+
+  useEffect(() => { if (hydrated && !user) router.replace("/login?next=/account"); }, [hydrated, user, router]);
+  if (!hydrated || !user) return <div className="container py-16"><div className="skeleton h-80" /></div>;
+
+  const mine = orders.filter((o) => o.email === user.email || user.role === "admin");
+
+  return (
+    <>
+      <PageHero title={`Hello, ${user.name.split(" ")[0]}`} eyebrow="My account" crumbs={[{ label: "Account" }]}>{user.email}</PageHero>
+      <div className="container grid gap-8 py-10 lg:grid-cols-[240px_1fr]">
+        <nav aria-label="Account" className="flex gap-2 lg:flex-col">
+          {([["orders", `Orders (${mine.length})`], ["addresses", "Addresses"]] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setTab(k)} aria-current={tab === k} className={clsx("rounded-full px-4 py-2.5 text-left text-sm font-semibold", tab === k ? "bg-gold" : "hover:bg-page")}>{l}</button>
+          ))}
+          <Link href="/wishlist" className="rounded-full px-4 py-2.5 text-sm font-semibold hover:bg-page">Wishlist ({wish})</Link>
+          {user.role === "admin" && <Link href="/admin" className="rounded-full px-4 py-2.5 text-sm font-semibold hover:bg-page">Admin dashboard</Link>}
+          <button onClick={() => { logout(); router.push("/"); }} className="rounded-full px-4 py-2.5 text-left text-sm font-semibold text-[#7A2E2E] hover:bg-page">Log out</button>
+        </nav>
+        <div>
+          {tab === "orders" ? (
+            <>
+              <form onSubmit={(e) => { e.preventDefault(); setTracked(orders.find((o) => o.id.toLowerCase() === trackId.trim().toLowerCase()) ?? null); }} className="card mb-6 flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
+                <div className="flex-1"><label htmlFor="track" className="label">Track an order</label><input id="track" value={trackId} onChange={(e) => setTrackId(e.target.value)} placeholder="Order ID, e.g. TBA-AB12C34" className="input" /></div>
+                <button className="btn-ink">Track</button>
+              </form>
+              {tracked === null && <p className="mb-6 text-sm text-[#7A2E2E]">No order found with that ID.</p>}
+              {tracked && <ul className="mb-8"><OrderCard o={tracked} /></ul>}
+              {mine.length === 0 ? <EmptyState title="No orders yet" text="When you place an order it will appear here." cta={{ href: "/shop", label: "Start shopping" }} /> : (
+                <ul className="space-y-4">{mine.map((o) => <OrderCard key={o.id} o={o} />)}</ul>
+              )}
+            </>
+          ) : <Addresses />}
+        </div>
+      </div>
+    </>
+  );
+}

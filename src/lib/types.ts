@@ -1,0 +1,84 @@
+export type Language = "Malayalam" | "English" | "Hindi";
+export type Format = "Paperback" | "Hardcover" | "eBook";
+export type StockStatus = "in_stock" | "preorder" | "out_of_stock";
+
+export interface Book {
+  id: string;
+  slug: string;
+  title: string;
+  titleEn: string | null;
+  author: string;
+  authorSlug: string;
+  category: string;
+  language: Language;
+  format: Format;
+  price: number; // INR
+  compareAt: number | null; // INR regular price when on sale
+  rating: number;
+  reviewCount: number;
+  stock: number;
+  status: StockStatus;
+  isNew: boolean;
+  signed: boolean;
+  tags: string[];
+  description: string;
+  descriptionMl: string | null;
+  pages: number;
+  publisher: string;
+  publishedAt: string;
+  releaseDate: string | null;
+  isbn: string;
+  sold: number;
+  cover: string;
+  coverRatio?: number; // height / width of the real cover image
+  backCover: string;
+}
+
+export interface Category {
+  slug: string;
+  name: string;
+  nameMl: string;
+  blurb: string;
+}
+
+export interface CartItem {
+  id: string;
+  qty: number;
+}
+
+export interface Address {
+  id: string;
+  name: string;
+  phone: string;
+  line1: string;
+  line2?: string;
+  city: string;
+  state: string;
+  postcode: string;
+  country: string;
+}
+
+export type OrderStatus = "Placed" | "Packed" | "Shipped" | "Delivered" | "Cancelled";
+
+export interface Order {
+  id: string;
+  createdAt: string;
+  email: string;
+  items: { id: string; title: string; qty: number; price: number }[];
+  subtotal: number;
+  discount: number;
+  shipping: number;
+  total: number;
+  currency: string;
+  paymentMethod: string;
+  shippingMethod: string;
+  address: Omit<Address, "id">;
+  status: OrderStatus;
+  notes?: string;
+}
+
+export interface User {
+  name: string;
+  email: string;
+  role: "customer" | "admin";
+}

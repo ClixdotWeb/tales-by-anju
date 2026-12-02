@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0F3554"/><stop offset="1" stop-color="#0F3554" stop-opacity=".82"/></linearGradient>
+    
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.15" numOctaves="2" seed="32"/>
+      <feColorMatrix type="matrix" values=".33 .33 .33 0 0  .33 .33 .33 0 0  .33 .33 .33 0 0  0 0 0 0 1"/>
+    </filter>
+    <filter id="emboss" x="-5%" y="-20%" width="110%" height="140%">
+      <feDropShadow dx="0" dy="1.6" stdDeviation=".6" flood-color="#000" flood-opacity=".5"/>
+      <feDropShadow dx="0" dy="-.8" stdDeviation=".3" flood-color="#fff" flood-opacity=".18"/>
+    </filter>
+    <linearGradient id="keylight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".24"/>
+    </linearGradient>
+    <radialGradient id="vig" cx=".5" cy=".45" r=".78">
+      <stop offset=".68" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".26"/>
+    </radialGradient>
+    <pattern id="cloth" width="4" height="4" patternUnits="userSpaceOnUse">
+      <path d="M0 .5H4M.5 0V4" stroke="#000" stroke-opacity=".08" stroke-width="1"/>
+    </pattern>
+  </defs>
+  <rect width="400" height="600" fill="url(#g)"/>
+  <rect x="18" y="18" width="364" height="564" fill="none" stroke="#F0B86E" stroke-opacity=".5"/>
+  <path d="M200 170 C185 200 185 220 200 240 C215 220 215 200 200 170Z" fill="#F0B86E"/>
+        <path d="M150 260 Q200 300 250 260 L240 290 Q200 310 160 290Z" fill="#F0B86E" opacity=".9"/>
+        <circle cx="200" cy="215" r="60" fill="none" stroke="#F0B86E" stroke-width="1.5" opacity=".6"/>
+  <text x="200" y="409.1" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700" fill="#EAF1F6" filter="url(#emboss)">
+    <tspan x="200" dy="0">Bhagavad-Gita As</tspan><tspan x="200" dy="43.699999999999996">It Is</tspan>
+  </text>
+  
+  <text x="200" y="555" text-anchor="middle" font-family="Arial, sans-serif" font-size="14" letter-spacing="3" fill="#EAF1F6" opacity=".85">A. C. BHAKTIVEDANTA SWAMI PRABHUPADA</text>
+  
+  <rect width="400" height="600" fill="url(#cloth)"/>
+  <rect width="400" height="600" filter="url(#grain)" opacity=".1"/>
+  <rect width="400" height="600" fill="url(#keylight)"/>
+  <rect width="400" height="600" fill="url(#vig)"/>
+  <rect x="22" width="3" height="600" fill="#000" opacity=".3"/><rect x="25" width="1.5" height="600" fill="#fff" opacity=".16"/>
+  <rect x=".75" y=".75" width="398.5" height="598.5" rx="3" fill="none" stroke="#000" stroke-opacity=".28" stroke-width="1.5"/>
+</svg>

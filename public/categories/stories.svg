@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="400" height="500">
+  <rect width="400" height="500" fill="#8B4A1F"/>
+  <g transform="translate(0 20)"><g fill="#FCE4C0"><path d="M90 320 L150 320 L170 290 L70 290Z" opacity=".9"/><path d="M118 290 V220 L160 280Z" opacity=".7"/></g>
+        <path d="M0 330 Q50 315 100 330 T200 330 T300 330 T400 330" stroke="#FCE4C0" stroke-width="3" fill="none" opacity=".6"/>
+        <path d="M0 350 Q50 335 100 350 T200 350 T300 350 T400 350" stroke="#FCE4C0" stroke-width="3" fill="none" opacity=".4"/>
+        <circle cx="300" cy="200" r="34" fill="#FCE4C0" opacity=".85"/></g>
+  <rect x="60" y="380" width="44" height="90" rx="3" fill="#FFF7EC" opacity=".9"/><rect x="118" y="366" width="48" height="104" rx="3" fill="#FCE4C0" opacity=".9"/><rect x="176" y="380" width="52" height="90" rx="3" fill="#FFF7EC" opacity=".9"/><rect x="234" y="366" width="44" height="104" rx="3" fill="#FCE4C0" opacity=".9"/><rect x="292" y="380" width="48" height="90" rx="3" fill="#FFF7EC" opacity=".9"/>
+  <rect x="40" y="470" width="320" height="10" rx="4" fill="#FFF7EC" opacity=".6"/>
+</svg>

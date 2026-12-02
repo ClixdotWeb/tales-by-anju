@@ -1,0 +1,61 @@
+import type { Metadata, Viewport } from "next";
+import { Playfair_Display, Montserrat, Noto_Sans_Malayalam } from "next/font/google";
+import "./globals.css";
+import Providers from "@/components/Providers";
+import AnnouncementBar from "@/components/AnnouncementBar";
+import Header from "@/components/Header";
+import Footer from "@/components/Footer";
+import { site } from "@/lib/site";
+
+const serif = Playfair_Display({ subsets: ["latin"], variable: "--font-serif", display: "swap" });
+const sans = Montserrat({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
+const ml = Noto_Sans_Malayalam({ subsets: ["malayalam"], variable: "--font-ml", display: "swap", weight: ["400", "600", "700"], preload: false });
+
+export const metadata: Metadata = {
+  metadataBase: new URL(site.url),
+  title: { default: `${site.name}: Malayalam & English Books Online`, template: `%s | ${site.name}` },
+  description: "Tales by Anju is an independent online bookshop for Malayalam and English books, with author-signed copies, pre-orders and worldwide delivery.",
+  keywords: ["Malayalam books", "buy Malayalam books online", "English books", "Kerala bookshop", "signed copies", "Tales by Anju"],
+  icons: { icon: "/favicon.svg" },
+  openGraph: {
+    type: "website",
+    siteName: site.name,
+    title: site.name,
+    description: site.tagline,
+    images: [{ url: "/og.svg", width: 1200, height: 630, alt: site.name }],
+  },
+  twitter: { card: "summary_large_image", title: site.name, description: site.tagline },
+};
+
+export const viewport: Viewport = { themeColor: "#FBF3EA", width: "device-width", initialScale: 1 };
+
+const orgLd = {
+  "@context": "https://schema.org",
+  "@type": "BookStore",
+  name: site.name,
+  url: site.url,
+  slogan: site.tagline,
+  email: site.email,
+  telephone: site.phone,
+  address: { "@type": "PostalAddress", streetAddress: "MG Road", addressLocality: "Kochi", addressRegion: "Kerala", postalCode: "682016", addressCountry: "IN" },
+  potentialAction: { "@type": "SearchAction", target: `${site.url}/search?q={query}`, "query-input": "required name=query" },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" className={`${serif.variable} ${sans.variable} ${ml.variable}`}>
+      <body>
+        <a href="#main" className="sr-only z-[100] rounded-full bg-ink px-4 py-2 text-cream focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
+          Skip to content
+        </a>
+        <Providers>
+          <AnnouncementBar />
+          <Header />
+          <main id="main" tabIndex={-1} className="min-h-[60vh] focus:outline-none">{children}</main>
+          <Footer />
+        </Providers>
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(orgLd) }} />
+      </body>
+    </html>
+  );
+}

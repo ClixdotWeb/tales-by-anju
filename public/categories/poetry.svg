@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 500" width="400" height="500">
+  <rect width="400" height="500" fill="#1F3A3D"/>
+  <g transform="translate(0 20)"><path d="M200 170 C150 220 150 290 200 340 C250 290 250 220 200 170Z" fill="#E9C46A" opacity=".85"/>
+        <path d="M200 180 V340" stroke="#1F3A3D" stroke-width="2"/><path d="M200 210 L172 190 M200 210 L228 190" stroke="#1F3A3D" stroke-width="1.5"/><path d="M200 240 L175 220 M200 240 L225 220" stroke="#1F3A3D" stroke-width="1.5"/><path d="M200 270 L178 250 M200 270 L222 250" stroke="#1F3A3D" stroke-width="1.5"/><path d="M200 300 L181 280 M200 300 L219 280" stroke="#1F3A3D" stroke-width="1.5"/></g>
+  <rect x="60" y="380" width="44" height="90" rx="3" fill="#F4EBDD" opacity=".9"/><rect x="118" y="366" width="48" height="104" rx="3" fill="#E9C46A" opacity=".9"/><rect x="176" y="380" width="52" height="90" rx="3" fill="#F4EBDD" opacity=".9"/><rect x="234" y="366" width="44" height="104" rx="3" fill="#E9C46A" opacity=".9"/><rect x="292" y="380" width="48" height="90" rx="3" fill="#F4EBDD" opacity=".9"/>
+  <rect x="40" y="470" width="320" height="10" rx="4" fill="#F4EBDD" opacity=".6"/>
+</svg>
