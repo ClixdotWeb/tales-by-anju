@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Playfair_Display, Montserrat, Noto_Sans_Malayalam } from "next/font/google";
+import { Playfair_Display, Montserrat } from "next/font/google";
 import "./globals.css";
 import Providers from "@/components/Providers";
 import AnnouncementBar from "@/components/AnnouncementBar";
@@ -9,7 +9,6 @@ import { site } from "@/lib/site";
 
 const serif = Playfair_Display({ subsets: ["latin"], variable: "--font-serif", display: "swap" });
 const sans = Montserrat({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
-const ml = Noto_Sans_Malayalam({ subsets: ["malayalam"], variable: "--font-ml", display: "swap", weight: ["400", "600", "700"], preload: false });
 
 export const metadata: Metadata = {
   metadataBase: new URL(site.url),
@@ -43,7 +42,12 @@ const orgLd = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${serif.variable} ${sans.variable} ${ml.variable}`}>
+    <html lang="en" className={`${serif.variable} ${sans.variable}`}>
+      <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Malayalam:wght@400;600;700&display=swap" />
+      </head>
       <body>
         <a href="#main" className="sr-only z-[100] rounded-full bg-ink px-4 py-2 text-cream focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
           Skip to content
