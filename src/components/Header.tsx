@@ -10,6 +10,7 @@ import { useCartLines, useShop, useUI, useHydrated } from "@/lib/store";
 import { CURRENCIES, type Currency } from "@/lib/currency";
 import { Logo } from "./Logo";
 import Overlay from "./Overlay";
+import Select from "./Select";
 import { Bag, ChevronDown, Heart, Menu, Search, User, WhatsApp, Compare } from "./Icons";
 
 function Count({ n }: { n: number }) {
@@ -72,17 +73,15 @@ export function CurrencySelect({ className }: { className?: string }) {
   const setCurrency = useShop((s) => s.setCurrency);
   const hydrated = useHydrated((s) => s.hydrated);
   return (
-    <label className={clsx("relative inline-flex items-center", className)}>
-      <span className="sr-only">Currency</span>
-      <select
-        value={hydrated ? currency : "INR"}
-        onChange={(e) => setCurrency(e.target.value as Currency)}
-        className="appearance-none rounded-full bg-transparent py-2 pl-3 pr-7 text-xs font-semibold hover:bg-page focus:outline-none"
-      >
-        {CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
-      </select>
-      <ChevronDown size={14} className="pointer-events-none absolute right-2" />
-    </label>
+    <Select
+      variant="pill"
+      align="right"
+      label="Currency"
+      value={hydrated ? currency : "INR"}
+      options={CURRENCIES.map((c) => ({ value: c.code, label: c.label }))}
+      onChange={(v) => setCurrency(v as Currency)}
+      className={clsx("w-[5.75rem]", className)}
+    />
   );
 }
 
@@ -128,7 +127,7 @@ export default function Header() {
           hidden && !menuOpen ? "-translate-y-full" : "translate-y-0"
         )}
       >
-        <div className="container flex h-[72px] items-center gap-3">
+        <div className="container flex h-[72px] items-center gap-1 !px-3 sm:gap-3 sm:!px-6 lg:!px-8">
           <button className="icon-btn lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen}>
             <Menu />
           </button>

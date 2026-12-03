@@ -17,11 +17,11 @@ export default function Countdown({ date, light }: { date: string; light?: boole
   }, [target]);
   const cells: [string, number | undefined][] = [["Days", t?.d], ["Hours", t?.h], ["Mins", t?.m], ["Secs", t?.s]];
   return (
-    <div className="flex gap-2 sm:gap-3" role="timer" aria-label="Time until release">
+    <div className="grid max-w-sm grid-cols-4 gap-2 sm:flex sm:max-w-none sm:gap-3" role="timer" aria-label="Time until release">
       {cells.map(([label, v]) => (
-        <div key={label} className={`w-16 rounded-2xl py-3 text-center sm:w-20 ${light ? "bg-white text-ink" : "bg-white/10 text-cream"}`}>
+        <div key={label} className={`min-w-0 rounded-2xl py-3 text-center sm:w-20 ${light ? "bg-white text-ink" : "bg-white/10 text-cream"}`}>
           <span className="block font-serif text-2xl font-bold tabular-nums sm:text-3xl">{v === undefined ? "--" : String(v).padStart(2, "0")}</span>
-          <span className="text-[10px] uppercase tracking-widest opacity-70">{label}</span>
+          <span className="block text-[9px] uppercase tracking-wider opacity-70 sm:text-[10px] sm:tracking-widest">{label}</span>
         </div>
       ))}
     </div>

@@ -20,9 +20,9 @@ export function LogoMark({ className, light = false }: { className?: string; lig
 export function Logo({ className, light = false }: { className?: string; light?: boolean }) {
   return (
     <Link href="/" className={clsx("group inline-flex items-center gap-2", className)}>
-      <LogoMark light={light} className="h-9 w-11 shrink-0 transition-transform duration-300 group-hover:-rotate-6" />
+      <LogoMark light={light} className="h-8 w-10 shrink-0 transition-transform duration-300 group-hover:-rotate-6 sm:h-9 sm:w-11" />
       <span className={clsx("font-display leading-none", light ? "text-cream" : "text-ink")}>
-        <span className="block text-[1.35rem] font-bold tracking-tight">
+        <span className="block whitespace-nowrap text-[1.15rem] font-bold tracking-tight sm:text-[1.35rem]">
           Tales <em className={clsx("font-medium", light ? "text-gold-light" : "text-gold-dark")}>by</em> Anju
         </span>
         <span className={clsx("mt-1 hidden whitespace-nowrap font-sans text-[8.5px] font-medium uppercase tracking-[0.16em] sm:block", light ? "text-cream/70" : "text-muted")}>

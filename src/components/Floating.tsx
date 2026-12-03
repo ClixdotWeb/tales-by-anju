@@ -17,12 +17,12 @@ export function FloatingButtons() {
     return () => window.removeEventListener("scroll", on);
   }, []);
   return (
-    <div className="fixed bottom-24 right-4 z-40 flex flex-col items-end gap-3 md:bottom-6 md:right-6">
+    <div className="fixed bottom-20 right-3 z-40 flex flex-col items-end gap-2 md:bottom-6 md:right-6 md:gap-3">
       <button
         onClick={() => scrollToTarget(0)}
         aria-label="Back to top"
         tabIndex={show ? 0 : -1}
-        className={clsx("grid h-11 w-11 place-items-center rounded-full bg-white text-ink shadow-soft ring-1 ring-ink/10 transition-all duration-300 hover:-translate-y-1 hover:bg-gold", show ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0")}
+        className={clsx("grid h-9 w-9 place-items-center rounded-full bg-white md:h-11 md:w-11 text-ink shadow-soft ring-1 ring-ink/10 transition-all duration-300 hover:-translate-y-1 hover:bg-gold", show ? "opacity-100" : "pointer-events-none translate-y-3 opacity-0")}
       >
         <ArrowUp size={18} />
       </button>
@@ -31,7 +31,7 @@ export function FloatingButtons() {
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat with us on WhatsApp"
-        className="grid h-14 w-14 place-items-center rounded-full bg-[#1F7A4D] text-white shadow-soft transition hover:-translate-y-1 hover:scale-105"
+        className="grid h-12 w-12 place-items-center rounded-full bg-[#1F7A4D] md:h-14 md:w-14 text-white shadow-soft transition hover:-translate-y-1 hover:scale-105"
       >
         <WhatsApp size={28} />
       </a>

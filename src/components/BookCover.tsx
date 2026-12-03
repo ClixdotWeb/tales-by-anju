@@ -12,10 +12,11 @@ type Props = {
   priority?: boolean;
   swap?: boolean; // show back cover on hover
   tilt?: boolean; // follow pointer
+  fitHeight?: boolean; // fill the parent's height instead of its width (for equal-height grids)
 };
 
 /** A 3D-style book: front cover, spine shading and page edges. */
-export default function BookCover({ book, className, sizes = "(max-width: 640px) 45vw, 220px", priority, swap, tilt }: Props) {
+export default function BookCover({ book, className, sizes = "(max-width: 640px) 45vw, 220px", priority, swap, tilt, fitHeight }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   // Match the real cover's shape (clamped so very wide or tall scans still look like books) instead of cropping it.
   const ratio = Math.min(1.75, Math.max(1.3, book.coverRatio ?? 1.5));
@@ -34,12 +35,15 @@ export default function BookCover({ book, className, sizes = "(max-width: 640px)
   };
 
   return (
-    <div className={clsx("group/cover relative [perspective:1200px]", className)} onPointerMove={onMove} onPointerLeave={onLeave}>
+    <div className={clsx("group/cover relative [perspective:1200px]", fitHeight && "h-full", className)} onPointerMove={onMove} onPointerLeave={onLeave}>
       <div
         ref={ref}
         style={{ aspectRatio: `1 / ${ratio}` }}
-        className="relative w-full transition-transform duration-500 ease-out [transform-style:preserve-3d]
-          [transform:rotateY(var(--ry,0deg))_rotateX(var(--rx,0deg))] group-hover/cover:[transform:rotateY(var(--ry,-14deg))_rotateX(var(--rx,0deg))_translateY(-4px)]"
+        className={clsx(
+          "relative transition-transform duration-500 ease-out [transform-style:preserve-3d]",
+          "[transform:rotateY(var(--ry,0deg))_rotateX(var(--rx,0deg))] group-hover/cover:[transform:rotateY(var(--ry,-14deg))_rotateX(var(--rx,0deg))_translateY(-4px)]",
+          fitHeight ? "mx-auto h-full max-w-full" : "w-full"
+        )}
       >
         {/* page edges */}
         <div

@@ -31,9 +31,9 @@ export default function HomePage() {
       {/* Top categories: simple round photos, all in one row on desktop */}
       <section className="section container" aria-labelledby="cats-h">
         <Reveal><SectionHeading eyebrow="Find your shelf" id="cats-h" title="Top Categories" href="/categories" linkLabel="Browse all" /></Reveal>
-        <Stagger className="grid grid-cols-3 gap-x-4 gap-y-8 sm:grid-cols-5 lg:grid-cols-9">
+        <Stagger className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-5 sm:gap-x-4 sm:gap-y-8 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-9">
           {categories.map((c) => (
-            <RevealItem key={c.slug}>
+            <RevealItem key={c.slug} className="w-[27%] shrink-0 snap-start sm:w-auto">
               <Link href={`/category/${c.slug}`} className="group flex flex-col items-center text-center">
                 <span className="relative block aspect-square w-full max-w-[128px] overflow-hidden rounded-full bg-page ring-2 ring-transparent ring-offset-4 ring-offset-cream transition-all duration-300 group-hover:ring-gold">
                   <Image
@@ -58,7 +58,7 @@ export default function HomePage() {
           <div className="hidden items-center md:flex">
             <span className="vertical-label">Recent Bestsellers</span>
           </div>
-          <div className="min-w-0 flex-1 rounded-4xl bg-white p-6 shadow-card md:p-10">
+          <div className="min-w-0 flex-1 rounded-4xl bg-white p-4 shadow-card sm:p-6 md:p-10">
             <Reveal><SectionHeading eyebrow="Just landed" id="recent-h" title="Recent Bestsellers" href="/shop?sort=newest" /></Reveal>
             <Reveal><BookShelf books={recent} /></Reveal>
           </div>

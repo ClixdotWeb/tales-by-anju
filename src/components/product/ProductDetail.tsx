@@ -151,12 +151,12 @@ function BoughtTogether({ book, others }: { book: Book; others: Book[] }) {
     <section className="container mt-6" aria-labelledby="fbt-h">
       <div className="card p-6 md:p-8">
         <h2 id="fbt-h" className="text-2xl font-bold">Frequently bought together</h2>
-        <div className="mt-6 flex flex-col gap-8 md:flex-row md:items-center">
-          <div className="flex items-center gap-3">
+        <div className="mt-6 flex flex-col gap-8 lg:flex-row lg:items-center">
+          <div className="flex items-center justify-center gap-2 sm:gap-3">
             {items.map((b, i) => (
               <div key={b.id} className="flex items-center gap-3">
                 {i > 0 && <span className="text-2xl text-muted">+</span>}
-                <Link href={`/book/${b.slug}`} className={clsx("relative h-32 w-[86px] overflow-hidden rounded shadow-book transition", !sel[i] && "opacity-40")}>
+                <Link href={`/book/${b.slug}`} className={clsx("relative h-24 w-16 shrink-0 overflow-hidden sm:h-32 sm:w-[86px] rounded shadow-book transition", !sel[i] && "opacity-40")}>
                   <Image src={b.cover} alt={b.titleEn ?? b.title} fill sizes="86px" className="object-cover" />
                 </Link>
               </div>
@@ -175,7 +175,7 @@ function BoughtTogether({ book, others }: { book: Book; others: Book[] }) {
             <p className="text-sm text-muted">Total for {chosen.length}</p>
             <p className="font-serif text-2xl font-bold">{price(total)}</p>
             <button
-              className="btn-gold mt-3"
+              className="btn-gold mt-3 whitespace-nowrap"
               disabled={!chosen.length}
               onClick={() => { chosen.forEach((b) => add(b.id, 1)); toast(`Added ${chosen.length} books to your cart`); setCartOpen(true); }}
             >
@@ -275,10 +275,10 @@ export default function ProductDetail({ book: seed, related, byAuthor }: { book:
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <QtyStepper value={qty} onChange={setQty} max={book.format === "eBook" ? 1 : Math.max(1, Math.min(99, book.status === "in_stock" ? book.stock : 99))} />
-            <button onClick={() => actions.add(book, qty)} disabled={oos} className="btn-outline flex-1 py-3 sm:flex-none sm:px-8">
+            <button onClick={() => actions.add(book, qty)} disabled={oos} className="btn-outline flex-1 whitespace-nowrap py-3 sm:flex-none sm:px-8">
               {oos ? "Sold out" : book.status === "preorder" ? "Pre-order" : "Add to cart"}
             </button>
-            <button onClick={buyNow} disabled={oos} className="btn-gold flex-1 py-3 sm:flex-none sm:px-8">Buy now</button>
+            <button onClick={buyNow} disabled={oos} className="btn-gold w-full whitespace-nowrap py-3 sm:w-auto sm:flex-none sm:px-8">Buy now</button>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             <button onClick={() => actions.wishlist(book)} aria-pressed={inWish} className={clsx("btn-ghost btn-sm ring-1 ring-ink/10", inWish && "text-[#B23A3A]")}>

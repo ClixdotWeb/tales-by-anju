@@ -29,10 +29,10 @@ export default function ProductCard({ book: seed, variant = "grid", priority }: 
       <button onClick={() => actions.wishlist(book)} className={clsx("icon-btn h-8 w-8 bg-white shadow-soft md:h-9 md:w-9 hover:bg-gold", inWishlist && "text-[#B23A3A]")} aria-label={inWishlist ? `Remove ${label} from wishlist` : `Add ${label} to wishlist`} aria-pressed={inWishlist}>
         <Heart size={16} fill={inWishlist ? "currentColor" : "none"} />
       </button>
-      <button onClick={() => setQuickView(book)} className="icon-btn h-8 w-8 bg-white shadow-soft md:h-9 md:w-9 hover:bg-gold" aria-label={`Quick view ${label}`}>
+      <button onClick={() => setQuickView(book)} className="icon-btn hidden h-9 w-9 bg-white shadow-soft hover:bg-gold md:inline-flex" aria-label={`Quick view ${label}`}>
         <Eye size={16} />
       </button>
-      <button onClick={() => actions.compare(book)} className={clsx("icon-btn h-8 w-8 bg-white shadow-soft md:h-9 md:w-9 hover:bg-gold", inCompare && "bg-gold")} aria-label={inCompare ? `Remove ${label} from compare` : `Add ${label} to compare`} aria-pressed={inCompare}>
+      <button onClick={() => actions.compare(book)} className={clsx("icon-btn hidden h-9 w-9 bg-white shadow-soft hover:bg-gold md:inline-flex", inCompare && "bg-gold")} aria-label={inCompare ? `Remove ${label} from compare` : `Add ${label} to compare`} aria-pressed={inCompare}>
         <Compare size={16} />
       </button>
     </div>
@@ -52,7 +52,7 @@ export default function ProductCard({ book: seed, variant = "grid", priority }: 
           <h3 className="line-clamp-2 font-serif text-base font-semibold leading-snug">
             <Link href={href} className="hover:text-gold-dark"><BookTitle book={book} /></Link>
           </h3>
-          <Link href={`/shop?author=${book.authorSlug}`} className="inline-block py-1 text-xs text-muted hover:text-ink">{book.author}</Link>
+          <Link href={`/shop?author=${book.authorSlug}`} className="block truncate py-1 text-xs text-muted hover:text-ink">{book.author}</Link>
           <Stars rating={book.rating} className="mt-1.5" size={13} />
           <div className="mt-auto flex items-center gap-3 pt-3">
             <Price book={book} className="text-sm" />
@@ -96,8 +96,9 @@ export default function ProductCard({ book: seed, variant = "grid", priority }: 
       <div className="relative rounded-2xl bg-page/70 px-5 pb-4 pt-5 sm:px-7">
         <Badges book={book} className="absolute left-2 top-2 z-10" />
         {HoverActions}
-        <Link href={href} aria-label={label} className="block">
-          <BookCover book={book} swap tilt priority={priority} />
+        {/* fixed-height cover area so every card in a row lines up, whatever the cover's shape */}
+        <Link href={href} aria-label={label} className="flex aspect-[4/5] items-end justify-center">
+          <BookCover book={book} swap tilt priority={priority} fitHeight />
         </Link>
       </div>
       <div className="flex flex-1 flex-col px-1 pt-3">
@@ -112,7 +113,7 @@ export default function ProductCard({ book: seed, variant = "grid", priority }: 
             {book.title}
           </Link>
         </h3>
-        <Link href={`/shop?author=${book.authorSlug}`} className="inline-block py-1 text-xs text-muted hover:text-ink">{book.author}</Link>
+        <Link href={`/shop?author=${book.authorSlug}`} className="block truncate py-1 text-xs text-muted hover:text-ink">{book.author}</Link>
         <div className="mt-auto pt-3">
           <Price book={book} />
           <div className="mt-3 flex flex-col items-stretch gap-2 min-[420px]:flex-row min-[420px]:items-center md:flex-col md:items-stretch xl:flex-row xl:items-center">

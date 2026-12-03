@@ -9,6 +9,7 @@ import { shippingMethods, useCartLines, useShop, useUI, useHydrated } from "@/li
 import { usePrice } from "@/lib/hooks";
 import { Breadcrumbs, EmptyState } from "@/components/ui";
 import CouponBox from "@/components/cart/CouponBox";
+import Select from "@/components/Select";
 import { Shield, ChevronLeft } from "@/components/Icons";
 import type { Order } from "@/lib/types";
 
@@ -166,11 +167,11 @@ export default function CheckoutPage() {
       <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold"><Shield size={14} /> Test mode: no real payment is taken</p>
 
       <form onSubmit={submit} noValidate className="mt-8 grid gap-8 lg:grid-cols-[1fr_400px]">
-        <div className="space-y-8">
+        <div className="min-w-0 space-y-8">
           <section className="card p-6" aria-labelledby="c1">
-            <div className="flex items-center justify-between">
-              <h2 id="c1" className="text-xl font-bold">1. Contact</h2>
-              {!user && <Link href="/login?next=/checkout" className="text-sm underline">Have an account? Log in</Link>}
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 id="c1" className="whitespace-nowrap text-xl font-bold">1. Contact</h2>
+              {!user && <Link href="/login?next=/checkout" className="text-sm text-muted hover:text-ink">Have an account? <span className="font-semibold text-ink underline">Log in</span></Link>}
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {field("email", "Email", { type: "email", autoComplete: "email" })}
@@ -187,7 +188,7 @@ export default function CheckoutPage() {
                 <>
                   <div className="sm:col-span-2">
                     <label htmlFor="co-country" className="label">Country</label>
-                    <select id="co-country" value={f.country} onChange={set("country")} className="input">{COUNTRIES.map((c) => <option key={c}>{c}</option>)}</select>
+                    <Select id="co-country" value={f.country} options={COUNTRIES} onChange={(country) => setF((s) => ({ ...s, country }))} />
                   </div>
                   {field("line1", "Address", { autoComplete: "address-line1", className: "sm:col-span-2" })}
                   {field("line2", "Apartment, landmark (optional)", { autoComplete: "address-line2", className: "sm:col-span-2" })}
@@ -205,10 +206,10 @@ export default function CheckoutPage() {
               <h2 id="c3" className="text-xl font-bold">3. Shipping method</h2>
               <div className="mt-4 space-y-3" role="radiogroup" aria-labelledby="c3">
                 {methods.map((m) => (
-                  <label key={m.id} className={clsx("flex cursor-pointer items-center gap-4 rounded-2xl border p-4 transition", ship === m.id ? "border-gold bg-gold/10" : "border-ink/10 hover:border-ink/30")}>
+                  <label key={m.id} className={clsx("flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 transition sm:gap-4 sm:p-4", ship === m.id ? "border-gold bg-gold/10" : "border-ink/10 hover:border-ink/30")}>
                     <input type="radio" name="ship" checked={ship === m.id} onChange={() => setShip(m.id)} className="accent-[#A87A2A]" />
-                    <span className="flex-1"><span className="block font-semibold">{m.label}</span><span className="text-xs text-muted">{m.eta}</span></span>
-                    <span className="font-semibold">{freeShip || m.price === 0 ? "Free" : price(m.price)}</span>
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-semibold leading-snug sm:text-base">{m.label}</span><span className="text-xs text-muted">{m.eta}</span></span>
+                    <span className="shrink-0 font-semibold">{freeShip || m.price === 0 ? "Free" : price(m.price)}</span>
                   </label>
                 ))}
               </div>
@@ -220,14 +221,14 @@ export default function CheckoutPage() {
             <div className="mt-4 space-y-3" role="radiogroup" aria-labelledby="c4">
               {PAYMENTS.filter((p) => p.id !== "cod" || (f.country === "India" && !allDigital)).map((p) => (
                 <div key={p.id} className={clsx("rounded-2xl border transition", pay === p.id ? "border-gold bg-gold/10" : "border-ink/10")}>
-                  <label className="flex cursor-pointer items-center gap-4 p-4">
+                  <label className="flex cursor-pointer items-center gap-3 p-3.5 sm:gap-4 sm:p-4">
                     <input type="radio" name="pay" checked={pay === p.id} onChange={() => setPay(p.id)} className="accent-[#A87A2A]" />
-                    <span className="flex-1 font-semibold">{p.label}</span>
-                    <span className="chip text-[10px]">{p.note}</span>
+                    <span className="min-w-0 flex-1 text-sm font-semibold leading-snug sm:text-base">{p.label}</span>
+                    <span className="chip shrink-0 whitespace-nowrap px-2 py-0.5 text-[10px]">{p.note}</span>
                   </label>
                   {pay === "card" && p.id === "card" && (
-                    <div className="grid gap-3 px-4 pb-4 sm:grid-cols-[2fr_1fr_1fr]">
-                      {field("card", "Card number", { inputMode: "numeric", autoComplete: "cc-number", placeholder: "4111 1111 1111 1111" })}
+                    <div className="grid grid-cols-2 gap-3 px-3.5 pb-4 sm:grid-cols-[2fr_1fr_1fr] sm:px-4">
+                      {field("card", "Card number", { inputMode: "numeric", autoComplete: "cc-number", placeholder: "4111 1111 1111 1111", className: "col-span-2 sm:col-span-1" })}
                       {field("expiry", "Expiry", { placeholder: "MM/YY", autoComplete: "cc-exp" })}
                       {field("cvc", "CVC", { inputMode: "numeric", autoComplete: "cc-csc", placeholder: "123" })}
                     </div>
@@ -246,7 +247,7 @@ export default function CheckoutPage() {
           <Link href="/cart" className="inline-flex items-center gap-1 text-sm font-semibold hover:text-gold-dark"><ChevronLeft size={16} /> Back to cart</Link>
         </div>
 
-        <aside className="card h-fit p-6 lg:sticky lg:top-24" aria-label="Order summary">
+        <aside className="card h-fit min-w-0 p-6 lg:sticky lg:top-24" aria-label="Order summary">
           <h2 className="text-xl font-bold">Order summary</h2>
           <ul className="mt-4 max-h-72 space-y-3 overflow-y-auto pr-1" data-lenis-prevent>
             {lines.map(({ book, qty }) => (

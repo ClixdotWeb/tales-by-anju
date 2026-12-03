@@ -10,6 +10,7 @@ import { authors as allAuthors, categories, discountPct, search, sortBooks, sort
 import { usePrice } from "@/lib/hooks";
 import ProductCard, { ProductCardSkeleton } from "../ProductCard";
 import Overlay from "../Overlay";
+import Select from "../Select";
 import { EmptyState, Stars } from "../ui";
 import { Close, Filter, Grid, List, ChevronDown } from "../Icons";
 
@@ -222,19 +223,24 @@ export default function ShopView({ fixedCategory, query, preorderOnly }: { fixed
         </aside>
 
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3 rounded-full bg-white px-3 py-2 shadow-sm ring-1 ring-ink/5 sm:px-4">
-            <button className="btn-ghost btn-sm lg:hidden" onClick={() => setDrawer(true)}>
+          <div className="flex items-center gap-2 rounded-2xl bg-white px-2 py-2 shadow-sm ring-1 ring-ink/5 sm:gap-3 sm:rounded-full sm:px-4">
+            <button className="btn-ghost btn-sm shrink-0 px-2.5 lg:hidden" onClick={() => setDrawer(true)}>
               <Filter size={16} /> Filters {chips.length > 0 && <span className="rounded-full bg-gold px-1.5 text-[10px]">{chips.length}</span>}
             </button>
-            <p className="text-sm text-muted" aria-live="polite"><strong className="text-ink">{results.length}</strong> {results.length === 1 ? "book" : "books"}</p>
-            <div className="ml-auto flex items-center gap-2">
-              <label className="relative flex items-center text-sm">
-                <span className="sr-only sm:not-sr-only sm:mr-2 sm:text-muted">Sort by</span>
-                <select value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="appearance-none rounded-full bg-page py-1.5 pl-3 pr-8 text-sm font-semibold focus:outline-none">
-                  {sortOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </select>
-                <ChevronDown size={14} className="pointer-events-none absolute right-2.5" />
-              </label>
+            <p className="whitespace-nowrap text-xs text-muted sm:text-sm" aria-live="polite"><strong className="text-ink">{results.length}</strong> {results.length === 1 ? "book" : "books"}</p>
+            <div className="ml-auto flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center text-sm">
+                <span className="mr-2 hidden whitespace-nowrap text-muted sm:inline">Sort by</span>
+                <Select
+                  variant="pill"
+                  align="right"
+                  label="Sort by"
+                  value={sort}
+                  options={sortOptions}
+                  onChange={(v) => setSort(v as SortKey)}
+                  className="w-[8.5rem] sm:w-44"
+                />
+              </div>
               <div className="hidden rounded-full bg-page p-0.5 sm:flex" role="group" aria-label="View">
                 <button onClick={() => setView("grid")} aria-pressed={view === "grid"} aria-label="Grid view" className={clsx("rounded-full p-1.5", view === "grid" && "bg-white shadow")}><Grid size={16} /></button>
                 <button onClick={() => setView("list")} aria-pressed={view === "list"} aria-label="List view" className={clsx("rounded-full p-1.5", view === "list" && "bg-white shadow")}><List size={16} /></button>

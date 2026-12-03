@@ -41,12 +41,19 @@ export default function ContactForm() {
       <h2 className="text-2xl font-bold sm:col-span-2">Send us a message</h2>
       <div><label htmlFor="ct-name" className="label">Name</label><input id="ct-name" value={f.name} onChange={set("name")} aria-invalid={!!errors.name} aria-describedby={errors.name ? "ct-name-err" : undefined} className="input" autoComplete="name" />{err("name")}</div>
       <div><label htmlFor="ct-email" className="label">Email</label><input id="ct-email" type="email" value={f.email} onChange={set("email")} aria-invalid={!!errors.email} aria-describedby={errors.email ? "ct-email-err" : undefined} className="input" autoComplete="email" />{err("email")}</div>
-      <div className="sm:col-span-2">
-        <label htmlFor="ct-topic" className="label">Topic</label>
-        <select id="ct-topic" value={f.topic} onChange={set("topic")} className="input">
-          {["Order question", "Book request", "Bulk / book club order", "Author or publisher enquiry", "Something else"].map((t) => <option key={t}>{t}</option>)}
-        </select>
-      </div>
+      <fieldset className="sm:col-span-2">
+        <legend className="label">Topic</legend>
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
+          {["Order question", "Book request", "Bulk order", "Author / publisher", "Something else"].map((t) => (
+            <label key={t} className="cursor-pointer">
+              <input type="radio" name="topic" value={t} checked={f.topic === t} onChange={set("topic")} className="peer sr-only" />
+              <span className="inline-block rounded-full border border-ink/15 bg-white px-3 py-1.5 text-xs font-medium sm:px-4 sm:py-2 sm:text-sm text-ink/80 transition hover:border-gold peer-checked:border-gold peer-checked:bg-gold peer-checked:font-semibold peer-checked:text-ink peer-focus-visible:ring-2 peer-focus-visible:ring-gold/50 peer-focus-visible:ring-offset-2">
+                {t}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <div className="sm:col-span-2"><label htmlFor="ct-message" className="label">Message</label><textarea id="ct-message" rows={6} value={f.message} onChange={set("message")} aria-invalid={!!errors.message} aria-describedby={errors.message ? "ct-message-err" : undefined} className="input" />{err("message")}</div>
       <button className="btn-gold self-start py-3 sm:col-span-2 sm:justify-self-start sm:px-10">Send message</button>
     </form>

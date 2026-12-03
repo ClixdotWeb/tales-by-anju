@@ -106,13 +106,14 @@ export function PageHero({ title, eyebrow, children, crumbs }: { title: string; 
 
 export function SectionHeading({ eyebrow, title, href, linkLabel = "View all", id }: { eyebrow?: string; title: string; href?: string; linkLabel?: string; id?: string }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
-        <h2 id={id} className="section-title mt-1">{title}</h2>
-      </div>
+    <div className="mb-6 grid grid-cols-[1fr_auto] items-center gap-x-4 md:mb-8 md:items-end">
+      {eyebrow && <p className="eyebrow col-start-1 row-start-1">{eyebrow}</p>}
+      <h2 id={id} className="section-title col-span-2 mt-1 md:col-span-1 md:row-start-2">{title}</h2>
       {href && (
-        <Link href={href} className="group inline-flex items-center gap-1 text-sm font-semibold text-ink hover:text-gold-dark">
+        <Link
+          href={href}
+          className="group col-start-2 row-start-1 inline-flex items-center gap-1 justify-self-end whitespace-nowrap text-sm font-semibold text-ink hover:text-gold-dark md:row-start-2 md:pb-1"
+        >
           {linkLabel} <ChevronRight size={16} className="transition-transform group-hover:translate-x-1" />
         </Link>
       )}

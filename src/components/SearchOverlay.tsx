@@ -41,20 +41,20 @@ export default function SearchOverlay() {
 
   return (
     <Overlay open={open} onClose={close} variant="full" label="Search books">
-      <div className="container max-w-4xl py-8 md:py-14">
+      <div className="container max-w-4xl pb-8 pt-16 md:py-14">
         <form onSubmit={submit} role="search" className="relative">
           <label htmlFor="site-search" className="sr-only">Search titles, authors or topics</label>
-          <SearchIcon className="absolute left-5 top-1/2 -translate-y-1/2 text-muted" size={24} />
+          <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted sm:left-5 sm:h-6 sm:w-6" />
           <input
             id="site-search"
             data-autofocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Titles, author, or topics"
+            placeholder="Title, author or topic"
             autoComplete="off"
-            className="w-full rounded-full border border-ink/10 bg-white py-5 pl-14 pr-32 font-serif text-xl shadow-soft focus:border-gold focus:outline-none focus:ring-4 focus:ring-gold/20 md:text-2xl"
+            className="w-full rounded-full border border-ink/10 bg-white py-3.5 pl-11 pr-[6.5rem] font-serif text-base shadow-soft sm:py-5 sm:pl-14 sm:pr-32 sm:text-xl focus:border-gold focus:outline-none focus:ring-4 focus:ring-gold/20 md:text-2xl"
           />
-          <button className="btn-gold absolute right-2 top-1/2 -translate-y-1/2">Search</button>
+          <button className="btn-gold absolute right-1.5 top-1/2 -translate-y-1/2 px-4 py-2 sm:right-2 sm:px-5 sm:py-2.5">Search</button>
         </form>
 
         <div className="mt-8 min-h-[200px]" aria-live="polite">
