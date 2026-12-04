@@ -4,8 +4,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { useUI } from "@/lib/store";
-import { authors, categories, search } from "@/lib/books";
+import { useCategories, useUI } from "@/lib/store";
+import { authors, search } from "@/lib/books";
 import { usePrice } from "@/lib/hooks";
 import Overlay from "./Overlay";
 import { Search as SearchIcon } from "./Icons";
@@ -15,6 +15,7 @@ const POPULAR = ["Basheer", "Kerala history", "Benyamin", "Poetry", "Malgudi Day
 export default function SearchOverlay() {
   const open = useUI((s) => s.searchOpen);
   const setOpen = useUI((s) => s.setSearchOpen);
+  const categories = useCategories();
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
   const router = useRouter();

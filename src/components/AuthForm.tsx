@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useShop, useUI } from "@/lib/store";
-import { LogoMark } from "./Logo";
+import Image from "next/image";
 
 function GoogleG() {
   return (
@@ -43,7 +43,7 @@ function Inner({ mode }: { mode: "login" | "register" }) {
   return (
     <div className="container flex justify-center py-12 md:py-20">
       <div className="card w-full max-w-md p-8">
-        <LogoMark className="mx-auto h-12 w-14" />
+        <Link href="/" aria-label="Tales by Anju, home" className="mx-auto block w-fit"><Image src="/logo/tales-by-anju.png" alt="Tales by Anju" width={908} height={388} className="h-16 w-auto" /></Link>
         <h1 className="mt-4 text-center text-3xl font-bold">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
         <p className="mt-1 text-center text-sm text-muted">{mode === "login" ? "Log in to track orders and save addresses." : "Save addresses, track orders and check out faster."}</p>
 

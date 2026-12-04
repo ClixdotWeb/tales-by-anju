@@ -7,9 +7,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Book } from "@/lib/types";
-import { deliveryEstimate, useBook, useCatalog, useShop, useUI, useHydrated } from "@/lib/store";
+import { deliveryEstimate, useCategory, useBook, useCatalog, useShop, useUI, useHydrated } from "@/lib/store";
 import { useCartActions, usePrice } from "@/lib/hooks";
-import { getCategory } from "@/lib/books";
 import { whatsappLink, site } from "@/lib/site";
 import { Badges, BookTitle, Breadcrumbs, Price, QtyStepper, SectionHeading, Stars } from "../ui";
 import ProductCard from "../ProductCard";
@@ -79,7 +78,7 @@ const TABS = ["Description", "Details", "Reviews", "Shipping & returns"] as cons
 
 function Tabs({ book }: { book: Book }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Description");
-  const cat = getCategory(book.category);
+  const cat = useCategory(book.category);
   return (
     <section className="container mt-16" aria-label="Book information">
       <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-ink/10" role="tablist">
@@ -217,7 +216,7 @@ export default function ProductDetail({ book: seed, related, byAuthor }: { book:
   const inCompare = useShop((s) => s.compare.includes(book.id)) && hydrated;
   const toast = useUI((s) => s.toast);
   const router = useRouter();
-  const cat = getCategory(book.category);
+  const cat = useCategory(book.category);
   const oos = book.status === "out_of_stock";
   const name = book.titleEn ?? book.title;
 

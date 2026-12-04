@@ -2,19 +2,15 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { useShop, useHydrated } from "@/lib/store";
+import { DEFAULT_CONTENT, useShop, useHydrated } from "@/lib/store";
 import { ChevronLeft, ChevronRight, Close } from "./Icons";
-
-const MESSAGES = [
-  "Malayalam & English books delivered worldwide",
-  "Free shipping in India on orders over ₹999",
-  "Welcome to Tales by Anju: use TALES10 for 10% off your first order",
-];
 
 export default function AnnouncementBar() {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const closed = useShop((s) => s.announcementClosed);
+  const stored = useShop((s) => s.content.announcements);
+  const MESSAGES = useHydrated((s) => s.hydrated) && stored.length ? stored : DEFAULT_CONTENT.announcements;
   const close = useShop((s) => s.closeAnnouncement);
   const hydrated = useHydrated((s) => s.hydrated);
 
@@ -22,7 +18,7 @@ export default function AnnouncementBar() {
     if (paused) return;
     const t = setInterval(() => setI((n) => (n + 1) % MESSAGES.length), 4500);
     return () => clearInterval(t);
-  }, [paused]);
+  }, [paused, MESSAGES.length]);
 
   if (hydrated && closed) return null;
   const go = (d: number) => setI((n) => (n + d + MESSAGES.length) % MESSAGES.length);
@@ -34,7 +30,7 @@ export default function AnnouncementBar() {
         <div className="relative h-5 flex-1 overflow-hidden text-center sm:max-w-xl" aria-live="polite">
           <AnimatePresence mode="wait" initial={false}>
             <motion.p key={i} initial={{ y: 14, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -14, opacity: 0 }} transition={{ duration: 0.3 }} className="truncate">
-              {MESSAGES[i]}
+              {MESSAGES[i % MESSAGES.length]}
             </motion.p>
           </AnimatePresence>
         </div>

@@ -11,21 +11,30 @@ export default function Carousel({
   itemClassName = "w-[46%] sm:w-[31%] lg:w-[23%] xl:w-[19%]",
   className,
   arrows = "top",
+  dots = false,
 }: {
   children: ReactNode;
   label: string;
   itemClassName?: string;
   className?: string;
   arrows?: "top" | "sides" | "none";
+  /** Show a dot per slide under the track (for one-card-at-a-time sliders). */
+  dots?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: false });
+  const [active, setActive] = useState(0);
+  const count = Children.count(children);
   const drag = useRef({ down: false, x: 0, left: 0, moved: false });
 
   const update = useCallback(() => {
     const el = track.current;
     if (!el) return;
     setEdges({ start: el.scrollLeft < 8, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 8 });
+    const first = el.children[0] as HTMLElement | undefined;
+    const second = el.children[1] as HTMLElement | undefined;
+    const step = first && second ? second.offsetLeft - first.offsetLeft : el.clientWidth;
+    if (step > 0) setActive(Math.round(el.scrollLeft / step));
   }, []);
 
   useEffect(() => {
@@ -42,6 +51,12 @@ export default function Carousel({
   const scrollBy = (dir: 1 | -1) => {
     const el = track.current;
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
+  };
+
+  const goTo = (i: number) => {
+    const el = track.current;
+    const slide = el?.children[i] as HTMLElement | undefined;
+    if (el && slide) el.scrollTo({ left: slide.offsetLeft - (el.children[0] as HTMLElement).offsetLeft, behavior: "smooth" });
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -116,6 +131,22 @@ export default function Carousel({
           </div>
         ))}
       </div>
+      {dots && count > 1 && (
+        <div className="-mt-4 flex justify-center gap-1.5" aria-label={`${label}: choose slide`}>
+          {Array.from({ length: count }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => goTo(i)}
+              aria-label={`Show ${i + 1} of ${count}`}
+              aria-current={active === i}
+              className="grid h-6 w-6 place-items-center"
+            >
+              <span className={clsx("block h-2 rounded-full transition-all", active === i ? "w-5 bg-gold" : "w-2 bg-ink/20")} />
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

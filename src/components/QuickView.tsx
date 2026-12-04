@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { useUI, useBook } from "@/lib/store";
+import { useUI, useBook, useCategory } from "@/lib/store";
 import { useCartActions } from "@/lib/hooks";
-import { getCategory } from "@/lib/books";
 import Overlay from "./Overlay";
 import BookCover from "./BookCover";
 import { Badges, BookTitle, Price, QtyStepper, Stars } from "./ui";
@@ -13,6 +12,7 @@ import type { Book } from "@/lib/types";
 
 function Body({ seed, onClose }: { seed: Book; onClose: () => void }) {
   const book = useBook(seed);
+  const category = useCategory(book.category);
   const [qty, setQty] = useState(1);
   const actions = useCartActions();
   useEffect(() => setQty(1), [book.id]);
@@ -24,7 +24,7 @@ function Body({ seed, onClose }: { seed: Book; onClose: () => void }) {
         <BookCover book={book} tilt sizes="300px" />
       </div>
       <div>
-        <p className="eyebrow">{getCategory(book.category)?.name} · {book.language}</p>
+        <p className="eyebrow">{category?.name} · {book.language}</p>
         <h2 className="mt-2 text-3xl font-bold leading-tight"><BookTitle book={book} /></h2>
         <p className="mt-1 text-muted">by {book.author}</p>
         <Stars rating={book.rating} count={book.reviewCount} className="mt-2" />

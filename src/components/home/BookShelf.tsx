@@ -14,7 +14,7 @@ function ShelfBook({ seed, i }: { seed: Book; i: number }) {
   const book = useBook(seed);
   const name = book.titleEn ?? book.title;
   return (
-    <div className="relative flex items-end justify-center">
+    <div className="relative flex snap-start scroll-ml-3 items-end justify-center sm:scroll-ml-6">
       <Link href={`/book/${book.slug}`} aria-label={name} className="relative block" style={{ width: `${WIDTHS[i % WIDTHS.length]}%` }}>
         <BookCover book={book} tilt sizes="(max-width: 1024px) 120px, 160px" />
       </Link>
@@ -50,8 +50,11 @@ function ShelfLabel({ seed }: { seed: Book }) {
 export default function BookShelf({ books }: { books: Book[] }) {
   const cols = { gridTemplateColumns: `repeat(${books.length}, minmax(0, 1fr))` };
   return (
-    <div className="no-scrollbar -mx-2 overflow-x-auto px-2 pb-2">
-      <div className="min-w-[760px] lg:min-w-0">
+    // Below lg the shelf scrolls sideways. The track runs edge to edge of the white card (its padding is
+    // p-4 / sm:p-6 / md:p-10), with the same space at both ends, and snaps to each book.
+    <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 overflow-x-auto pb-2 sm:-mx-6 sm:scroll-px-6 md:-mx-10 md:scroll-px-10 lg:mx-0 lg:block lg:snap-none lg:overflow-visible">
+      <div className="w-4 shrink-0 sm:w-6 md:w-10 lg:hidden" aria-hidden />
+      <div className="min-w-[680px] flex-1 lg:min-w-0">
         {/* back wall of the shelf niche */}
         <div className="relative rounded-t-2xl bg-gradient-to-b from-[#E6D5BF] via-[#EFE2D0] to-[#F4EADC] px-3 pt-10 shadow-[inset_0_22px_26px_-18px_rgba(43,27,20,.45),inset_14px_0_20px_-18px_rgba(43,27,20,.35),inset_-14px_0_20px_-18px_rgba(43,27,20,.35)] sm:px-6">
           <div className="relative z-10 grid items-end gap-x-3 sm:gap-x-5" style={cols}>
@@ -60,7 +63,7 @@ export default function BookShelf({ books }: { books: Book[] }) {
         </div>
 
         {/* the wooden plank: real-looking grain (SVG noise stretched along the board), lit top, rounded front edge */}
-        <div aria-hidden className="relative -mx-2 sm:-mx-4">
+        <div aria-hidden className="relative lg:-mx-4">
           <svg className="block h-[46px] w-full" preserveAspectRatio="none" viewBox="0 0 1200 46">
             <defs>
               {/* long, wavy grain: low x-frequency, high y-frequency noise mapped to wood tones */}
@@ -114,6 +117,7 @@ export default function BookShelf({ books }: { books: Book[] }) {
           {books.map((b) => <ShelfLabel key={b.id} seed={b} />)}
         </div>
       </div>
+      <div className="w-4 shrink-0 sm:w-6 md:w-10 lg:hidden" aria-hidden />
     </div>
   );
 }

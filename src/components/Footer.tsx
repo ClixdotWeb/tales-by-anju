@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { categories } from "@/lib/books";
+import { FooterCategoryLinks } from "./CategoryLists";
 import { nav, policies, site, whatsappLink } from "@/lib/site";
 import { Logo } from "./Logo";
 import NewsletterForm from "./Newsletter";
@@ -14,7 +14,7 @@ export default function Footer() {
     <footer className="mt-10 bg-ink text-cream">
       <div className="container grid gap-10 py-14 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr_1.3fr]">
         <div>
-          <Logo light />
+          <Logo light imgClassName="!h-20" />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-cream/70">
             An independent bookshop from Kochi for Malayalam and English readers everywhere. We pick every book by hand and pack it with care.
           </p>
@@ -40,7 +40,7 @@ export default function Footer() {
         <nav aria-label="Categories">
           <h2 className={h}>Categories</h2>
           <ul className="space-y-2">
-            {categories.map((c) => <li key={c.slug}><Link href={`/category/${c.slug}`} className={a}>{c.name}</Link></li>)}
+            <FooterCategoryLinks className={a} />
           </ul>
         </nav>
         <div>

@@ -3,9 +3,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Book } from "@/lib/types";
-import { useCatalog, useShop, useHydrated } from "@/lib/store";
+import { useCatalog, useCategories, useShop, useHydrated } from "@/lib/store";
 import { useCartActions, usePrice } from "@/lib/hooks";
-import { getCategory } from "@/lib/books";
 import BookCover from "@/components/BookCover";
 import { EmptyState, PageHero, Stars } from "@/components/ui";
 import { Close } from "@/components/Icons";
@@ -15,6 +14,7 @@ export default function ComparePage() {
   const remove = useShop((s) => s.removeCompare);
   const hydrated = useHydrated((s) => s.hydrated);
   const catalog = useCatalog();
+  const cats = useCategories();
   const price = usePrice();
   const actions = useCartActions();
   const list = ids.map((id) => catalog.find((b) => b.id === id)).filter((b): b is Book => !!b);
@@ -23,7 +23,7 @@ export default function ComparePage() {
     ["Price", (b) => <span className="font-semibold">{price(b.price)}{b.compareAt && <s className="ml-2 text-xs text-muted">{price(b.compareAt)}</s>}</span>],
     ["Rating", (b) => <Stars rating={b.rating} count={b.reviewCount} />],
     ["Author", (b) => b.author],
-    ["Category", (b) => getCategory(b.category)?.name],
+    ["Category", (b) => cats.find((c) => c.slug === b.category)?.name],
     ["Language", (b) => b.language],
     ["Format", (b) => b.format],
     ["Pages", (b) => b.pages],

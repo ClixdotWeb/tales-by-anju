@@ -3,6 +3,7 @@ import { Playfair_Display, Montserrat } from "next/font/google";
 import "./globals.css";
 import Providers from "@/components/Providers";
 import AnnouncementBar from "@/components/AnnouncementBar";
+import HideOnAdmin from "@/components/HideOnAdmin";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { site } from "@/lib/site";
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
   title: { default: `${site.name}: Malayalam & English Books Online`, template: `%s | ${site.name}` },
   description: "Tales by Anju is an independent online bookshop for Malayalam and English books, with author-signed copies, pre-orders and worldwide delivery.",
   keywords: ["Malayalam books", "buy Malayalam books online", "English books", "Kerala bookshop", "signed copies", "Tales by Anju"],
-  icons: { icon: "/favicon.svg" },
+  icons: { icon: [{ url: "/favicon-32.png", sizes: "32x32", type: "image/png" }, { url: "/icon-512.png", sizes: "512x512", type: "image/png" }], apple: "/apple-icon.png" },
   openGraph: {
     type: "website",
     siteName: site.name,
@@ -53,10 +54,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to content
         </a>
         <Providers>
-          <AnnouncementBar />
-          <Header />
+          <HideOnAdmin>
+            <AnnouncementBar />
+            <Header />
+          </HideOnAdmin>
           <main id="main" tabIndex={-1} className="min-h-[60vh] focus:outline-none">{children}</main>
-          <Footer />
+          <HideOnAdmin>
+            <Footer />
+          </HideOnAdmin>
         </Providers>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(orgLd) }} />
       </body>

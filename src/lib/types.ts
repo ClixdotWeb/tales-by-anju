@@ -39,6 +39,8 @@ export interface Category {
   name: string;
   nameMl: string;
   blurb: string;
+  image?: string; // photo for tiles; built-in categories use /categories/<slug>.jpg
+  custom?: boolean; // added from the admin
 }
 
 export interface CartItem {

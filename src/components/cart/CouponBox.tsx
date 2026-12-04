@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { COUPONS, useShop, useHydrated } from "@/lib/store";
+import { useShop, useHydrated } from "@/lib/store";
 
 /** Not a <form>: it is rendered inside the checkout form, and nested forms are invalid HTML. */
 export default function CouponBox() {
   const coupon = useShop((s) => s.coupon);
   const setCoupon = useShop((s) => s.setCoupon);
   const hydrated = useHydrated((s) => s.hydrated);
+  const coupons = useShop((s) => s.coupons);
+  const find = (code: string) => coupons.find((c) => c.code === code && c.active);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const active = hydrated ? coupon : null;
@@ -15,14 +17,14 @@ export default function CouponBox() {
   const apply = () => {
     const c = code.trim().toUpperCase();
     if (!c) return;
-    if (COUPONS[c]) { setCoupon(c); setMsg({ ok: true, t: `${c} applied` }); setCode(""); }
-    else setMsg({ ok: false, t: "That code isn't valid. Try TALES10, WELCOME50 or FREESHIP." });
+    if (find(c)) { setCoupon(c); setMsg({ ok: true, t: `${c} applied` }); setCode(""); }
+    else setMsg({ ok: false, t: "That code isn't valid or has expired." });
   };
 
   if (active)
     return (
       <div className="flex items-center justify-between rounded-2xl bg-gold/15 px-4 py-3 text-sm">
-        <span><strong>{active}</strong> applied: {COUPONS[active]?.label}</span>
+        <span><strong>{active}</strong> applied: {find(active)?.label}</span>
         <button type="button" onClick={() => setCoupon(null)} className="font-semibold underline">Remove</button>
       </div>
     );

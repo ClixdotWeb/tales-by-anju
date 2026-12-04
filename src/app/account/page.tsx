@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { useShop, useHydrated } from "@/lib/store";
+import { useShop, useHydrated, useUI } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Address, Order, OrderStatus } from "@/lib/types";
 import { EmptyState, PageHero } from "@/components/ui";
@@ -30,6 +30,33 @@ function Tracker({ status }: { status: OrderStatus }) {
   );
 }
 
+function ReturnBox({ o }: { o: Order }) {
+  const existing = useShop((s) => s.returns.find((r) => r.orderId === o.id));
+  const requestReturn = useShop((s) => s.requestReturn);
+  const toast = useUI((s) => s.toast);
+  const [show, setShow] = useState(false);
+  const [reason, setReason] = useState("");
+  if (existing)
+    return <p className="mt-3 rounded-xl bg-page px-3 py-2 text-sm">Return {existing.id}: <strong>{existing.status}</strong></p>;
+  if (o.status !== "Delivered") return null;
+  if (!show) return <button onClick={() => setShow(true)} className="mt-3 text-sm font-semibold text-gold-dark underline">Request a return</button>;
+  return (
+    <form
+      className="mt-3 space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (reason.trim().length < 5) return toast("Please tell us why you're returning it.", { tone: "error" });
+        requestReturn(o.id, o.email, reason.trim());
+        toast("Return requested. We'll get back to you within 2 working days.");
+      }}
+    >
+      <label htmlFor={`ret-${o.id}`} className="label">Why are you returning this order?</label>
+      <textarea id={`ret-${o.id}`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="e.g. The book arrived damaged" />
+      <div className="flex gap-2"><button className="btn-gold btn-sm">Send request</button><button type="button" onClick={() => setShow(false)} className="btn-ghost btn-sm">Cancel</button></div>
+    </form>
+  );
+}
+
 function OrderCard({ o }: { o: Order }) {
   const [open, setOpen] = useState(false);
   return (
@@ -43,6 +70,7 @@ function OrderCard({ o }: { o: Order }) {
       </div>
       <div className="mt-5"><Tracker status={o.status} /></div>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-4 text-sm font-semibold underline">{open ? "Hide details" : "View details"}</button>
+      <ReturnBox o={o} />
       {open && (
         <div className="mt-3 grid gap-4 border-t border-ink/10 pt-3 text-sm sm:grid-cols-2">
           <ul>{o.items.map((i) => <li key={i.id}>{i.title} × {i.qty}</li>)}</ul>

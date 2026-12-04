@@ -90,3 +90,19 @@ These parts run entirely in the browser (localStorage) so the site works with no
 
 - Mobile Lighthouse Performance is below 90: LCP is about 4.5 s under simulated slow 4G and 4× CPU throttling. Most of the cost is hydrating many interactive cards and Framer Motion. Next steps: render more of the home page as server components, lazy-load Framer Motion for below-the-fold sections, and show fewer product cards above the fold on mobile.
 - Unknown `/book/<slug>` URLs return HTTP 200 with a "not found" message, because books added in the admin demo exist only in localStorage. Once a database is in place, switch to `notFound()`.
+
+## Admin tutorial video
+
+The admin has a **How to use** video (sidebar, and the "Watch the dashboard tutorial" card on the Dashboard),
+with clickable chapters. Files: `public/tutorial/admin-tutorial.webm`, `public/tutorial/poster.jpg`,
+`src/components/admin/tutorialChapters.json`.
+
+Re-record it after changing the dashboard (the site must be running on http://localhost:3000, Chrome installed):
+
+```bash
+npx playwright-core install ffmpeg   # once
+node scripts/record-tutorial.mjs
+```
+
+The script uses its own sample data, so it doesn't touch real orders. Chapter times are read back from
+coloured markers in the recorded video, so they line up exactly.

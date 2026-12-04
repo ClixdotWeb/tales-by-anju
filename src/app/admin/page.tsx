@@ -5,20 +5,31 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { useCatalog, useShop, useUI, useHydrated } from "@/lib/store";
-import { categories } from "@/lib/books";
+import { useCatalog, useCategories, useShop, useUI, useHydrated } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Book, OrderStatus, StockStatus } from "@/lib/types";
-import { Trash } from "@/components/Icons";
+import { Play, Trash, Pen, Grid, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear } from "@/components/Icons";
+import Select from "@/components/Select";
+import EditBookModal from "@/components/admin/EditBookModal";
+import AddBookForm from "@/components/admin/AddBookForm";
+import CategoriesManager from "@/components/admin/CategoriesManager";
+import TutorialModal from "@/components/admin/TutorialModal";
+import {
+  PaymentsSection, ReturnsSection, ContentsSection, ShippingSection, CustomersSection,
+  CouponsSection, ReviewsSection, ReportsSection, EnquiriesSection, SettingsSection,
+} from "@/components/admin/sections";
 
+const STOCK_OPTIONS = [{ value: "in_stock", label: "In stock" }, { value: "preorder", label: "Pre-order" }, { value: "out_of_stock", label: "Out of stock" }];
 const STATUSES: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"];
 const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
-function BooksTab() {
+function BooksTab({ onAdd }: { onAdd: () => void }) {
   const catalog = useCatalog();
   const patch = useShop((s) => s.patchBook);
   const toast = useUI((s) => s.toast);
   const [q, setQ] = useState("");
+  const [editing, setEditing] = useState<Book | null>(null);
+  const catOptions = useCategories().map((c) => ({ value: c.slug, label: c.name }));
   const list = catalog.filter((b) => !q || `${b.title} ${b.titleEn} ${b.author}`.toLowerCase().includes(q.toLowerCase()));
   const num = (v: string) => (v === "" ? null : Math.max(0, Number(v)));
 
@@ -27,15 +38,16 @@ function BooksTab() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search books…" aria-label="Search books" className="input max-w-xs" />
         <p className="text-sm text-muted">{list.length} books · changes save instantly</p>
+        <button onClick={onAdd} className="btn-gold ml-auto"><Plus size={16} /> Add book</button>
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-page/60 text-left text-xs uppercase tracking-wider text-muted">
-            <tr><th className="p-3">Book</th><th className="p-3">Category</th><th className="p-3">Price ₹</th><th className="p-3">Regular ₹</th><th className="p-3">Stock</th><th className="p-3">Status</th><th className="p-3" /></tr>
+            <tr><th className="p-3">Book</th><th className="p-3">Category</th><th className="p-3">Price ₹</th><th className="p-3">Regular ₹</th><th className="p-3">Stock</th><th className="p-3">Status</th><th className="p-3 text-right">Actions</th></tr>
           </thead>
           <tbody className="divide-y divide-ink/10">
             {list.map((b) => (
-              <tr key={b.id}>
+              <tr key={`${b.id}-${b.price}-${b.compareAt}-${b.stock}`}>
                 <td className="p-3">
                   <div className="flex items-center gap-3">
                     <span className="relative h-12 w-8 shrink-0 overflow-hidden rounded"><Image src={b.cover} alt="" fill sizes="32px" className="object-cover" /></span>
@@ -43,19 +55,16 @@ function BooksTab() {
                   </div>
                 </td>
                 <td className="p-3">
-                  <select value={b.category} onChange={(e) => patch(b.id, { category: e.target.value })} aria-label="Category" className="rounded-lg border border-ink/10 bg-white px-2 py-1">
-                    {categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-                  </select>
+                  <Select variant="compact" label="Category" className="w-36" value={b.category} options={catOptions} onChange={(v) => patch(b.id, { category: v })} />
                 </td>
                 <td className="p-3"><input type="number" min={0} defaultValue={b.price} onBlur={(e) => patch(b.id, { price: num(e.target.value) ?? b.price })} aria-label="Price" className="w-20 rounded-lg border border-ink/10 px-2 py-1" /></td>
                 <td className="p-3"><input type="number" min={0} defaultValue={b.compareAt ?? ""} placeholder="—" onBlur={(e) => patch(b.id, { compareAt: num(e.target.value) })} aria-label="Regular price (for discount)" className="w-20 rounded-lg border border-ink/10 px-2 py-1" /></td>
                 <td className="p-3"><input type="number" min={0} defaultValue={b.stock} onBlur={(e) => patch(b.id, { stock: num(e.target.value) ?? 0 })} aria-label="Stock" className="w-20 rounded-lg border border-ink/10 px-2 py-1" /></td>
                 <td className="p-3">
-                  <select value={b.status} onChange={(e) => patch(b.id, { status: e.target.value as StockStatus })} aria-label="Status" className="rounded-lg border border-ink/10 bg-white px-2 py-1">
-                    <option value="in_stock">In stock</option><option value="preorder">Pre-order</option><option value="out_of_stock">Out of stock</option>
-                  </select>
+                  <Select variant="compact" label="Status" className="w-36" value={b.status} options={STOCK_OPTIONS} onChange={(v) => patch(b.id, { status: v as StockStatus })} />
                 </td>
-                <td className="p-3">
+                <td className="whitespace-nowrap p-3">
+                  <button onClick={() => setEditing(b)} className="icon-btn h-8 w-8 text-ink hover:bg-gold/30" aria-label={`Edit ${b.titleEn ?? b.title}`} title="Edit"><Pen size={16} /></button>
                   <button onClick={() => { if (confirm(`Delete “${b.titleEn ?? b.title}”?`)) { patch(b.id, { deleted: true }); toast("Book deleted", { tone: "info" }); } }} className="icon-btn h-8 w-8 text-[#7A2E2E]" aria-label={`Delete ${b.titleEn ?? b.title}`}><Trash size={16} /></button>
                 </td>
               </tr>
@@ -63,55 +72,8 @@ function BooksTab() {
           </tbody>
         </table>
       </div>
+      <EditBookModal book={editing} onClose={() => setEditing(null)} />
     </div>
-  );
-}
-
-function AddBookTab() {
-  const addBook = useShop((s) => s.addBook);
-  const catalog = useCatalog();
-  const toast = useUI((s) => s.toast);
-  const [f, setF] = useState({ title: "", titleEn: "", author: "", category: "novels", language: "English", format: "Paperback", price: "", compareAt: "", stock: "10", pages: "200", publisher: "Tales by Anju Press", description: "" });
-  const [err, setErr] = useState("");
-  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!f.title || !f.author || !f.price || !f.description) return setErr("Title, author, price and description are required.");
-    let slug = slugify(f.titleEn || f.title) || `book-${Date.now()}`;
-    if (catalog.some((b) => b.slug === slug)) slug += `-${Date.now().toString(36)}`;
-    const book: Book = {
-      id: `n${Date.now().toString(36)}`, slug, title: f.title, titleEn: f.titleEn || null, author: f.author, authorSlug: slugify(f.author),
-      category: f.category, language: f.language as Book["language"], format: f.format as Book["format"], price: Number(f.price),
-      compareAt: f.compareAt ? Number(f.compareAt) : null, rating: 0, reviewCount: 0, stock: Number(f.stock), status: Number(f.stock) > 0 ? "in_stock" : "out_of_stock",
-      isNew: true, signed: false, tags: ["new"], description: f.description, descriptionMl: null, pages: Number(f.pages), publisher: f.publisher,
-      publishedAt: new Date().toISOString().slice(0, 10), releaseDate: null, isbn: "—", sold: 0,
-      cover: catalog[0].cover, backCover: catalog[0].backCover,
-    };
-    addBook(book);
-    toast(`Added “${book.titleEn ?? book.title}”`, { action: { label: "View", href: `/book/${slug}` } });
-    setF({ ...f, title: "", titleEn: "", price: "", compareAt: "", description: "" });
-    setErr("");
-  };
-
-  const inp = (k: keyof typeof f, label: string, type = "text") => (
-    <div><label htmlFor={`nb-${k}`} className="label">{label}</label><input id={`nb-${k}`} type={type} value={f[k]} onChange={set(k)} className="input" /></div>
-  );
-  return (
-    <form onSubmit={submit} className="card grid max-w-3xl gap-4 p-6 sm:grid-cols-2">
-      {inp("title", "Title (original script)")}{inp("titleEn", "English title / translation")}
-      {inp("author", "Author")}
-      <div><label htmlFor="nb-category" className="label">Category</label><select id="nb-category" value={f.category} onChange={set("category")} className="input">{categories.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select></div>
-      <div><label htmlFor="nb-language" className="label">Language</label><select id="nb-language" value={f.language} onChange={set("language")} className="input"><option>Malayalam</option><option>English</option><option>Hindi</option></select></div>
-      <div><label htmlFor="nb-format" className="label">Format</label><select id="nb-format" value={f.format} onChange={set("format")} className="input"><option>Paperback</option><option>Hardcover</option><option>eBook</option></select></div>
-      {inp("price", "Price (₹)", "number")}{inp("compareAt", "Regular price (₹, optional)", "number")}
-      {inp("stock", "Stock", "number")}{inp("pages", "Pages", "number")}
-      <div className="sm:col-span-2">{inp("publisher", "Publisher")}</div>
-      <div className="sm:col-span-2"><label htmlFor="nb-desc" className="label">Description</label><textarea id="nb-desc" rows={4} value={f.description} onChange={set("description")} className="input" /></div>
-      <p className="text-xs text-muted sm:col-span-2">A placeholder cover is used. Upload real covers in production (e.g. Supabase Storage).</p>
-      {err && <p role="alert" className="text-sm text-[#7A2E2E] sm:col-span-2">{err}</p>}
-      <button className="btn-gold sm:col-span-2 sm:justify-self-start">Add book</button>
-    </form>
   );
 }
 
@@ -132,9 +94,15 @@ function OrdersTab() {
               <td className="p-3 font-semibold">{formatPrice(o.total)}</td>
               <td className="p-3 text-xs">{o.paymentMethod}</td>
               <td className="p-3">
-                <select value={o.status} onChange={(e) => setStatus(o.id, e.target.value as OrderStatus)} aria-label={`Status for ${o.id}`} className={clsx("rounded-full border px-3 py-1 font-semibold", o.status === "Cancelled" ? "border-[#B23A3A] text-[#7A2E2E]" : o.status === "Delivered" ? "border-[#2F6B3A] text-[#2F6B3A]" : "border-gold")}>
-                  {STATUSES.map((s) => <option key={s}>{s}</option>)}
-                </select>
+                <Select
+                  variant="compact"
+                  label={`Status for ${o.id}`}
+                  className="w-36"
+                  buttonClassName={clsx("!rounded-full font-semibold", o.status === "Cancelled" ? "!border-[#B23A3A] text-[#7A2E2E]" : o.status === "Delivered" ? "!border-[#2F6B3A] text-[#2F6B3A]" : "!border-gold")}
+                  value={o.status}
+                  options={STATUSES}
+                  onChange={(v) => setStatus(o.id, v as OrderStatus)}
+                />
               </td>
             </tr>
           ))}
@@ -145,59 +113,187 @@ function OrdersTab() {
 }
 
 function CategoriesTab() {
-  const catalog = useCatalog();
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {categories.map((c) => (
-        <div key={c.slug} className="card p-5">
-          <p className="font-serif text-lg font-bold">{c.name} <span lang="ml" className="text-sm font-normal text-muted">{c.nameMl}</span></p>
-          <p className="text-sm text-muted">{catalog.filter((b) => b.category === c.slug).length} books · /category/{c.slug}</p>
-        </div>
-      ))}
-      <p className="text-xs text-muted sm:col-span-2 lg:col-span-3">Categories are defined in <code>src/lib/books.ts</code>. Reassign books to categories from the Books tab.</p>
+  return <CategoriesManager />;
+}
+
+function ProductsTab() {
+  const [adding, setAdding] = useState(false);
+  return adding ? (
+    <div>
+      <button onClick={() => setAdding(false)} className="mb-4 text-sm font-semibold text-muted hover:text-ink">← Back to products</button>
+      <AddBookForm />
     </div>
+  ) : (
+    <BooksTab onAdd={() => setAdding(true)} />
   );
 }
+
+type Tab =
+  | "dashboard" | "orders" | "payments" | "returns" | "products" | "categories" | "contents"
+  | "shipping" | "customers" | "coupons" | "reviews" | "reports" | "enquiries" | "settings";
+
+type IconC = (p: { size?: number }) => React.ReactElement;
+const TABS: { key: Tab; label: string; hint: string; Icon: IconC }[] = [
+  { key: "dashboard", label: "Dashboard", hint: "", Icon: Grid },
+  { key: "orders", label: "Orders", hint: "Track every order and update its status.", Icon: Cart },
+  { key: "payments", label: "Payments", hint: "How each order was paid, with totals by method.", Icon: Bank },
+  { key: "returns", label: "Returns", hint: "Return requests from customers. Approve, reject or mark refunded.", Icon: Undo },
+  { key: "products", label: "Products", hint: "Edit prices, stock and details, or add a new book.", Icon: Box },
+  { key: "categories", label: "Categories", hint: "Add, edit and remove the shelves your books sit on.", Icon: Tag },
+  { key: "contents", label: "Contents", hint: "Text shown on the site: announcement bar and home page heading.", Icon: FileText },
+  { key: "shipping", label: "Shipping", hint: "Delivery rates used at checkout.", Icon: Truck },
+  { key: "customers", label: "Customers", hint: "Everyone who has signed up or ordered.", Icon: Users },
+  { key: "coupons", label: "Coupons", hint: "Discount codes customers can use at checkout.", Icon: Ticket },
+  { key: "reviews", label: "Reviews", hint: "Reviews customers have written on book pages.", Icon: StarLine },
+  { key: "reports", label: "Reports", hint: "Sales at a glance.", Icon: Chart },
+  { key: "enquiries", label: "Enquiries", hint: "Messages sent from the Contact page.", Icon: Mail },
+  { key: "settings", label: "Settings", hint: "Your admin login and demo data.", Icon: Gear },
+];
 
 export default function AdminPage() {
   const hydrated = useHydrated((s) => s.hydrated);
   const user = useShop((s) => s.user);
+  const logout = useShop((s) => s.logout);
   const orders = useShop((s) => s.orders);
+  const newEnquiries = useShop((s) => s.enquiries.filter((e) => e.status === "New").length);
+  const openReturns = useShop((s) => s.returns.filter((r) => r.status === "Requested").length);
   const catalog = useCatalog();
   const router = useRouter();
-  const [tab, setTab] = useState<"books" | "add" | "orders" | "categories">("books");
+  const [tab, setTab] = useState<Tab>("dashboard");
+  const [help, setHelp] = useState(false);
 
   useEffect(() => { if (hydrated && user?.role !== "admin") router.replace("/login?next=/admin"); }, [hydrated, user, router]);
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const stats = useMemo(() => ({
     revenue: orders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + o.total, 0),
     low: catalog.filter((b) => b.status === "in_stock" && b.stock <= 10 && b.format !== "eBook").length,
   }), [orders, catalog]);
 
-  if (!hydrated || user?.role !== "admin") return <div className="container py-16"><div className="skeleton h-80" /></div>;
+  if (!hydrated || user?.role !== "admin") return <div className="min-h-screen bg-[#EEEBE7] p-6"><div className="skeleton h-80 rounded-3xl" /></div>;
+
+  const current = TABS.find((t) => t.key === tab)!;
+  const badges: Partial<Record<Tab, number>> = { enquiries: newEnquiries, returns: openReturns, orders: orders.filter((o) => o.status === "Placed").length };
+  const cards = [
+    { label: "Total revenue", value: formatPrice(stats.revenue), note: "from non-cancelled orders", dark: true, go: "reports" as Tab },
+    { label: "Orders", value: orders.length, note: "placed in this browser", go: "orders" as Tab },
+    { label: "Books", value: catalog.length, note: "in the catalogue", go: "products" as Tab },
+    { label: "Low stock", value: stats.low, note: "10 or fewer left", go: "products" as Tab },
+  ];
+  const signOut = () => { logout(); router.push("/login"); };
 
   return (
-    <div className="container py-10">
-      <p className="eyebrow">Admin</p>
-      <h1 className="mt-1 text-4xl font-bold">Dashboard</h1>
-      <p className="mt-2 max-w-2xl rounded-2xl bg-gold/15 p-3 text-xs">
-        Demo admin: edits are saved in this browser&apos;s localStorage and apply across the storefront here. For a real store, connect Supabase or Firebase and protect this route with server-side auth (see README).
-      </p>
-      <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {[["Books", catalog.length], ["Orders", orders.length], ["Revenue", formatPrice(stats.revenue)], ["Low stock", stats.low]].map(([k, v]) => (
-          <div key={k} className="card p-5"><p className="text-xs uppercase tracking-wider text-muted">{k}</p><p className="mt-1 font-serif text-3xl font-bold">{v}</p></div>
-        ))}
+    <div className="min-h-screen bg-[#EEEBE7] lg:flex">
+      {/* ---------- white sidebar (top bar on phones) ---------- */}
+      <aside className="sticky top-0 z-30 border-b border-ink/10 bg-white lg:h-screen lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r" aria-label="Admin navigation">
+        <div className="flex h-full flex-col gap-3 p-3 lg:gap-0 lg:px-5 lg:py-5">
+          <div className="flex items-center justify-between">
+            <Link href="/admin" onClick={() => setTab("dashboard")} aria-label="Tales by Anju admin, dashboard" className="flex items-center">
+              <Image src="/logo/tales-by-anju.png" alt="Tales by Anju" width={908} height={388} priority className="h-10 w-auto lg:h-14" />
+            </Link>
+            <div className="flex shrink-0 items-center lg:hidden">
+              <button onClick={() => setHelp(true)} aria-label="How to use (video tutorial)" title="How to use" className="grid h-9 w-9 place-items-center rounded-full text-gold-dark hover:bg-[#EEEBE7]"><Play size={16} /></button>
+              <Link href="/" aria-label="View site" title="View site" className="grid h-9 w-9 place-items-center rounded-full text-ink/70 hover:bg-[#EEEBE7]"><Globe size={17} /></Link>
+              <button onClick={signOut} aria-label="Log out" title="Log out" className="grid h-9 w-9 place-items-center rounded-full text-ink/70 hover:bg-[#EEEBE7]"><Logout size={17} /></button>
+            </div>
+          </div>
+
+          <nav
+            className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 lg:mx-0 lg:mt-6 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:px-0"
+            role="tablist"
+            aria-label="Sections"
+            data-lenis-prevent
+          >
+            {TABS.map(({ key, label, Icon }) => (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={clsx(
+                  "flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-[14px] font-medium transition lg:py-[6px]",
+                  tab === key ? "bg-ink text-cream" : "text-ink/70 hover:bg-[#EEEBE7] hover:text-ink"
+                )}
+              >
+                <Icon size={18} />
+                <span className="flex-1 text-left">{label}</span>
+                {!!badges[key] && (
+                  <span className={clsx("grid h-5 min-w-[20px] place-items-center rounded-full px-1 text-[10px] font-semibold", tab === key ? "bg-gold text-ink" : "bg-ink text-cream")}>{badges[key]}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+
+          <div className="mt-3 hidden items-center gap-1 border-t border-ink/10 pt-3 lg:flex">
+            <button onClick={() => setHelp(true)} className="flex flex-1 items-center gap-2 rounded-xl px-3 py-2 text-[14px] font-medium text-gold-dark hover:bg-[#EEEBE7]"><Play size={16} /> How to use</button>
+            <Link href="/" aria-label="View site" title="View site" className="grid h-9 w-9 place-items-center rounded-xl text-ink/70 hover:bg-[#EEEBE7] hover:text-ink"><Globe size={18} /></Link>
+            <button onClick={signOut} aria-label="Log out" title="Log out" className="grid h-9 w-9 place-items-center rounded-xl text-ink/70 hover:bg-[#EEEBE7] hover:text-ink"><Logout size={18} /></button>
+          </div>
+        </div>
+      </aside>
+
+      {/* ---------- main ---------- */}
+      <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        {tab === "dashboard" ? (
+          <>
+            <header className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-2xl font-semibold md:text-3xl">Dashboard</h1>
+                <p className="mt-0.5 text-sm text-muted">Welcome back, {user.name.split(" ")[0]}</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="hidden rounded-full bg-white px-3 py-1.5 text-xs text-muted sm:inline">Demo: saved in this browser only</span>
+                <span title={user.email} className="grid h-10 w-10 place-items-center rounded-full bg-ink text-sm font-semibold text-cream">{user.name.charAt(0)}</span>
+              </div>
+            </header>
+            <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Shop summary">
+              {cards.map((c) => (
+                <button key={c.label} onClick={() => setTab(c.go)} className={clsx("rounded-2xl p-4 text-left transition hover:-translate-y-0.5 sm:p-5", c.dark ? "bg-ink text-cream" : "bg-white text-ink")}>
+                  <p className={clsx("text-sm", c.dark ? "text-cream/80" : "text-muted")}>{c.label}</p>
+                  <p className="mt-2 truncate text-2xl font-semibold sm:text-3xl">{c.value}</p>
+                  <p className={clsx("mt-1 text-xs", c.dark ? "text-cream/60" : "text-muted")}>{c.note}</p>
+                </button>
+              ))}
+            </section>
+            <button onClick={() => setHelp(true)} className="group mt-4 flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left transition hover:-translate-y-0.5 sm:p-5">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gold text-ink transition group-hover:scale-105"><Play size={20} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">New here? Watch the dashboard tutorial</span>
+                <span className="block text-sm text-muted">A 2-minute video showing every section, with chapters you can jump to.</span>
+              </span>
+              <span className="hidden text-sm font-semibold text-gold-dark sm:inline">Watch →</span>
+            </button>
+            {(newEnquiries > 0 || openReturns > 0) && (
+              <section className="mt-4 flex flex-wrap gap-3">
+                {newEnquiries > 0 && <button onClick={() => setTab("enquiries")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{newEnquiries} new enquir{newEnquiries > 1 ? "ies" : "y"} →</button>}
+                {openReturns > 0 && <button onClick={() => setTab("returns")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{openReturns} return request{openReturns > 1 ? "s" : ""} →</button>}
+              </section>
+            )}
+          </>
+        ) : (
+          <section className="rounded-2xl bg-white p-4 sm:p-6" aria-labelledby="admin-section-h">
+            <div className="border-b border-ink/10 pb-4">
+              <h2 id="admin-section-h" className="text-lg font-semibold">{current.label}</h2>
+              <p className="text-sm text-muted">{current.hint}</p>
+            </div>
+            <div className="mt-5">
+              {tab === "orders" && <OrdersTab />}
+              {tab === "payments" && <PaymentsSection />}
+              {tab === "returns" && <ReturnsSection />}
+              {tab === "products" && <ProductsTab />}
+              {tab === "categories" && <CategoriesTab />}
+              {tab === "contents" && <ContentsSection />}
+              {tab === "shipping" && <ShippingSection />}
+              {tab === "customers" && <CustomersSection />}
+              {tab === "coupons" && <CouponsSection />}
+              {tab === "reviews" && <ReviewsSection />}
+              {tab === "reports" && <ReportsSection />}
+              {tab === "enquiries" && <EnquiriesSection />}
+              {tab === "settings" && <SettingsSection />}
+            </div>
+          </section>
+        )}
       </div>
-      <div className="mt-8 flex flex-wrap gap-2" role="tablist">
-        {([["books", "Books & stock"], ["add", "Add book"], ["orders", "Orders"], ["categories", "Categories"]] as const).map(([k, l]) => (
-          <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={clsx("rounded-full px-4 py-2 text-sm font-semibold", tab === k ? "bg-gold" : "bg-white ring-1 ring-ink/10 hover:bg-page")}>{l}</button>
-        ))}
-      </div>
-      <div className="mt-6">
-        {tab === "books" && <BooksTab />}
-        {tab === "add" && <AddBookTab />}
-        {tab === "orders" && <OrdersTab />}
-        {tab === "categories" && <CategoriesTab />}
-      </div>
+      <TutorialModal open={help} onClose={() => setHelp(false)} />
     </div>
   );
 }

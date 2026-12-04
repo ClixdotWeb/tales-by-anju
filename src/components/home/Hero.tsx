@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { DEFAULT_CONTENT, useHydrated, useShop } from "@/lib/store";
 import { useState, type PointerEvent, type ReactNode } from "react";
 import { motion, useMotionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
 import Image from "next/image";
@@ -48,6 +49,10 @@ const TargetIcon = () => (
 );
 
 export default function Hero() {
+  const hydrated = useHydrated((s) => s.hydrated);
+  const content = useShop((s) => s.content);
+  const heroTitle = hydrated && content.heroTitle ? content.heroTitle : DEFAULT_CONTENT.heroTitle;
+  const heroSubtitle = hydrated && content.heroSubtitle ? content.heroSubtitle : DEFAULT_CONTENT.heroSubtitle;
   const [q, setQ] = useState("");
   const router = useRouter();
 
@@ -89,10 +94,10 @@ export default function Hero() {
             transition={{ duration: 0.7, ease }}
             className="font-sans text-[2.4rem] font-bold leading-[1.15] tracking-[-0.02em] text-ink sm:text-5xl xl:text-[3.5rem]"
           >
-            Find the book you&apos;ve been longing to read.
+            {heroTitle}
           </motion.h1>
           <motion.p initial={{ y: 18 }} animate={{ y: 0 }} transition={{ duration: 0.7, ease, delay: 0.08 }} className="mt-5 text-sm text-muted sm:text-[15px]">
-            Malayalam &amp; English books, hand-picked in Kochi and delivered worldwide.
+            {heroSubtitle}
           </motion.p>
 
           <motion.form

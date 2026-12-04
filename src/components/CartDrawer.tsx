@@ -11,8 +11,9 @@ import { Trash, Truck } from "./Icons";
 
 export function FreeShippingBar({ subtotal }: { subtotal: number }) {
   const price = usePrice();
-  const left = site.freeShippingThreshold - subtotal;
-  const pct = Math.min(100, (subtotal / site.freeShippingThreshold) * 100);
+  const threshold = useShop((s) => s.shipping.freeThreshold);
+  const left = threshold - subtotal;
+  const pct = Math.min(100, (subtotal / threshold) * 100);
   return (
     <div className="rounded-2xl bg-page p-3">
       <p className="flex items-center gap-2 text-sm">

@@ -42,6 +42,23 @@ export const Pin = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M12 
 export const Gift = ({ size, ...r }: P) => (<svg {...base(size, r)}><rect x="3" y="8" width="18" height="4" /><path d="M5 12v9h14v-9M12 8v13M12 8S10 3 7.5 4.5 9 8 12 8Zm0 0s2-5 4.5-3.5S15 8 12 8Z" /></svg>);
 export const Pen = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M4 20l4-1 11-11-3-3L5 16l-1 4ZM14 6l3 3" /></svg>);
 export const Shield = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z" /><path d="m9 12 2 2 4-4" /></svg>);
+export const Home = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M4 11 12 4l8 7" /><path d="M6 9.5V20h12V9.5" /></svg>);
+export const Cart = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M3 4h2l2.2 11h10.6L20 7H6.2" /><circle cx="9" cy="19" r="1.3" /><circle cx="17" cy="19" r="1.3" /></svg>);
+export const Bank = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M3 9l9-5 9 5M5 9v8M9.5 9v8M14.5 9v8M19 9v8M3 20h18" /></svg>);
+export const Undo = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5" /><path d="M4 4v4.5h4.5" /></svg>);
+export const Box = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3Z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg>);
+export const Tag = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M3 12V4h8l9.5 9.5-8 8L3 12Z" /><circle cx="7.5" cy="8.5" r="1.3" /></svg>);
+export const FileText = ({ size, ...r }: P) => (<svg {...base(size, r)}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></svg>);
+export const Warehouse = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M3 20V9l9-5 9 5v11" /><path d="M7 20v-7h10v7M7 16h10" /></svg>);
+export const Users = ({ size, ...r }: P) => (<svg {...base(size, r)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.6.8 2.8 2.6 3.5 5.2" /></svg>);
+export const Ticket = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v8a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2V8Z" /><path d="M9 6v12" strokeDasharray="2 2" /></svg>);
+export const StarLine = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9-4.3-4.1 5.9-.8L12 3.5Z" /></svg>);
+export const Chart = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M4 4v16h16" /><path d="M8 16v-4M12 16V8M16 16v-6" /></svg>);
+export const Gear = ({ size, ...r }: P) => (<svg {...base(size, r)}><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M2.5 12h3M18.5 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1" /></svg>);
+export const Play = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor" /></svg>);
+export const Bell = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z" /><path d="M10 20a2 2 0 0 0 4 0" /></svg>);
+export const Logout = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" /><path d="M10 16l-4-4 4-4M6 12h10" /></svg>);
+export const Plus = ({ size, ...r }: P) => (<svg {...base(size, r)}><path d="M12 5v14M5 12h14" /></svg>);
 export const Globe = ({ size, ...r }: P) => (<svg {...base(size, r)}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 3 2.5 15 0 18M12 3c-2.5 3-2.5 15 0 18" /></svg>);
 
 export const Star = ({ size = 16, filled = 1, ...r }: P & { filled?: number }) => {

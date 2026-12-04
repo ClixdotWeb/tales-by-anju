@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { MotionConfig } from "framer-motion";
 import { useShop, useHydrated } from "@/lib/store";
 import SmoothScroll from "./SmoothScroll";
+import HideOnAdmin from "./HideOnAdmin";
 import Toaster from "./Toaster";
 import QuickView from "./QuickView";
 import CartDrawer from "./CartDrawer";
@@ -20,7 +21,9 @@ export default function Providers({ children }: { children: React.ReactNode }) {
     <MotionConfig reducedMotion="user">
       <SmoothScroll />
       {children}
-      <FloatingButtons />
+      <HideOnAdmin>
+        <FloatingButtons />
+      </HideOnAdmin>
       <CartDrawer />
       <QuickView />
       <SearchOverlay />

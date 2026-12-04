@@ -2,6 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { books, byCategory, byTag, categories, getBook } from "@/lib/books";
 import Hero from "@/components/home/Hero";
+import { TopCategoriesRow } from "@/components/CategoryLists";
 import BookShelf from "@/components/home/BookShelf";
 import Countdown from "@/components/home/Countdown";
 import Testimonials from "@/components/home/Testimonials";
@@ -31,25 +32,7 @@ export default function HomePage() {
       {/* Top categories: simple round photos, all in one row on desktop */}
       <section className="section container" aria-labelledby="cats-h">
         <Reveal><SectionHeading eyebrow="Find your shelf" id="cats-h" title="Top Categories" href="/categories" linkLabel="Browse all" /></Reveal>
-        <Stagger className="no-scrollbar -mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:grid sm:grid-cols-5 sm:gap-x-4 sm:gap-y-8 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-9">
-          {categories.map((c) => (
-            <RevealItem key={c.slug} className="w-[27%] shrink-0 snap-start sm:w-auto">
-              <Link href={`/category/${c.slug}`} className="group flex flex-col items-center text-center">
-                <span className="relative block aspect-square w-full max-w-[128px] overflow-hidden rounded-full bg-page ring-2 ring-transparent ring-offset-4 ring-offset-cream transition-all duration-300 group-hover:ring-gold">
-                  <Image
-                    src={`/categories/${c.slug}.jpg`}
-                    alt=""
-                    fill
-                    sizes="128px"
-                    className="object-cover transition-transform duration-500 group-hover:scale-110"
-                  />
-                </span>
-                <span className="mt-3 text-sm font-semibold text-ink group-hover:text-gold-dark">{c.name}</span>
-                <span className="text-xs text-muted">{byCategory(c.slug).length} books</span>
-              </Link>
-            </RevealItem>
-          ))}
-        </Stagger>
+        <TopCategoriesRow />
       </section>
 
       {/* Recent bestsellers: books standing on a shelf, with a vertical side label */}
@@ -68,7 +51,13 @@ export default function HomePage() {
       {/* All-time favourites */}
       <section className="section container" aria-labelledby="fav-h">
         <Reveal><SectionHeading eyebrow="Loved for years" id="fav-h" title="All-Time Favourites" href="/shop?sort=featured" /></Reveal>
-        <Stagger className="grid grid-cols-2 gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
+        {/* phones: one card at a time, swipe for the next */}
+        <div className="md:hidden">
+          <Carousel label="All-time favourites" itemClassName="w-full" arrows="none" dots>
+            {favourites.map((b) => <ProductCard key={b.id} book={b} />)}
+          </Carousel>
+        </div>
+        <Stagger className="hidden gap-6 md:grid md:grid-cols-3 lg:grid-cols-4">
           {favourites.map((b) => <RevealItem key={b.id}><ProductCard book={b} /></RevealItem>)}
         </Stagger>
       </section>

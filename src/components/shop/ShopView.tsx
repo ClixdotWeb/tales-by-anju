@@ -5,8 +5,8 @@ import { useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Book } from "@/lib/types";
-import { useCatalog, useHydrated } from "@/lib/store";
-import { authors as allAuthors, categories, discountPct, search, sortBooks, sortOptions, type SortKey } from "@/lib/books";
+import { useCatalog, useCategories, useHydrated } from "@/lib/store";
+import { authors as allAuthors, discountPct, search, sortBooks, sortOptions, type SortKey } from "@/lib/books";
 import { usePrice } from "@/lib/hooks";
 import ProductCard, { ProductCardSkeleton } from "../ProductCard";
 import Overlay from "../Overlay";
@@ -56,6 +56,7 @@ function Check({ checked, onChange, label, n, lang }: { checked: boolean; onChan
 export default function ShopView({ fixedCategory, query, preorderOnly }: { fixedCategory?: string; query?: string; preorderOnly?: boolean }) {
   const params = useSearchParams();
   const catalog = useCatalog();
+  const categories = useCategories();
   const hydrated = useHydrated((s) => s.hydrated);
   const price = usePrice();
 

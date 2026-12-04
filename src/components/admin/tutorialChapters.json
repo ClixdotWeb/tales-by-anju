@@ -1,0 +1,61 @@
+{
+  "duration": 138,
+  "chapters": [
+    {
+      "label": "Logging in",
+      "t": 6
+    },
+    {
+      "label": "Dashboard",
+      "t": 17.6
+    },
+    {
+      "label": "Orders",
+      "t": 28.2
+    },
+    {
+      "label": "Payments",
+      "t": 35.8
+    },
+    {
+      "label": "Returns",
+      "t": 41.2
+    },
+    {
+      "label": "Products",
+      "t": 49.2
+    },
+    {
+      "label": "Categories",
+      "t": 69.6
+    },
+    {
+      "label": "Contents",
+      "t": 81.2
+    },
+    {
+      "label": "Shipping",
+      "t": 87.2
+    },
+    {
+      "label": "Customers",
+      "t": 93.2
+    },
+    {
+      "label": "Coupons",
+      "t": 99
+    },
+    {
+      "label": "Reviews & reports",
+      "t": 109.4
+    },
+    {
+      "label": "Enquiries",
+      "t": 119.6
+    },
+    {
+      "label": "Settings",
+      "t": 126.2
+    }
+  ]
+}

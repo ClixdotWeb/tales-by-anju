@@ -45,6 +45,7 @@ export default function CheckoutPage() {
   const hydrated = useHydrated((s) => s.hydrated);
   const { lines, subtotal, discount, freeShip } = useCartLines();
   const user = useShop((s) => s.user);
+  const shippingRates = useShop((s) => s.shipping);
   const addresses = useShop((s) => s.addresses);
   const saveAddress = useShop((s) => s.saveAddress);
   const placeOrder = useShop((s) => s.placeOrder);
@@ -68,7 +69,7 @@ export default function CheckoutPage() {
     setF((s) => ({ ...s, email: s.email || user?.email || "", name: s.name || a?.name || user?.name || "", ...(a && !s.line1 ? { phone: a.phone, line1: a.line1, line2: a.line2 ?? "", city: a.city, state: a.state, postcode: a.postcode, country: a.country } : {}) }));
   }, [hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const methods = useMemo(() => shippingMethods(f.country, subtotal - discount), [f.country, subtotal, discount]);
+  const methods = useMemo(() => shippingMethods(f.country, subtotal - discount, shippingRates), [shippingRates, f.country, subtotal, discount]);
   const method = methods.find((m) => m.id === ship) ?? methods[0];
   const allDigital = lines.length > 0 && lines.every((l) => l.book.format === "eBook");
   const shipping = allDigital || freeShip ? 0 : method.price;

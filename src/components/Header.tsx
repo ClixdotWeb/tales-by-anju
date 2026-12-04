@@ -131,7 +131,7 @@ export default function Header() {
           <button className="icon-btn lg:hidden" onClick={() => setMenuOpen(true)} aria-label="Open menu" aria-expanded={menuOpen}>
             <Menu />
           </button>
-          <Logo className="mr-auto lg:mr-0" />
+          <Logo className="mr-auto lg:mr-0" priority />
 
           <nav aria-label="Main" className="mx-auto hidden lg:block">
             <ul className="flex items-center gap-1 xl:gap-3">
