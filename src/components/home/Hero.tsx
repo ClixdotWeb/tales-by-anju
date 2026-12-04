@@ -2,51 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { DEFAULT_CONTENT, useHydrated, useShop } from "@/lib/store";
-import { useState, type PointerEvent, type ReactNode } from "react";
-import { motion, useMotionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
+import { useState, type PointerEvent } from "react";
+import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import Image from "next/image";
 
 const ease = [0.22, 1, 0.36, 1] as const;
-
-/* ---------- floating icon tiles ---------- */
-const TILE = {
-  green: { bg: "from-[#AED69C] to-[#8DC27A]", ring: "ring-[#CFE6C4]", glow: "shadow-[0_14px_30px_-8px_rgba(126,184,104,.65)]" },
-  lavender: { bg: "from-[#B7B5DD] to-[#9895C6]", ring: "ring-[#D9D8EE]", glow: "shadow-[0_14px_30px_-8px_rgba(140,136,196,.65)]" },
-  peach: { bg: "from-[#FBBF8E] to-[#F59E62]", ring: "ring-[#FCD9BE]", glow: "shadow-[0_14px_30px_-8px_rgba(240,150,90,.65)]" },
-};
-
-function Tile({ tone, className, children, mx, my, depth, delay }: {
-  tone: keyof typeof TILE; className: string; children: ReactNode;
-  mx: MotionValue<number>; my: MotionValue<number>; depth: number; delay: number;
-}) {
-  const x = useTransform(mx, (v) => v * depth);
-  const y = useTransform(my, (v) => v * depth);
-  const t = TILE[tone];
-  return (
-    <motion.div style={{ x, y }} className={`absolute z-20 ${className}`} aria-hidden>
-      <motion.div
-        initial={{ scale: 0.6, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.6, ease, delay }}
-        className={`animate-float grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br text-white ring-[5px] sm:h-14 sm:w-14 ${t.bg} ${t.ring} ${t.glow}`}
-        style={{ animationDelay: `${delay * 2}s` }}
-      >
-        {children}
-      </motion.div>
-    </motion.div>
-  );
-}
-
-const iconProps = { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
-const IdeaIcon = () => (
-  <svg {...iconProps}><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z" /><path d="M12 7v3m-2 0h4M10.5 13c.5-1 1-1.5 1.5-3 .5 1.5 1 2 1.5 3" /></svg>
-);
-const AwardIcon = () => (
-  <svg {...iconProps}><circle cx="12" cy="9" r="6" /><path d="m12 6.2.9 1.8 2 .3-1.5 1.4.4 2L12 10.8l-1.8.9.4-2-1.5-1.4 2-.3Z" /><path d="M8.5 14 7 21l5-2.5 5 2.5-1.5-7" /></svg>
-);
-const TargetIcon = () => (
-  <svg {...iconProps}><circle cx="11" cy="13" r="8" /><circle cx="11" cy="13" r="4.5" /><circle cx="11" cy="13" r="1.2" /><path d="m11 13 8-8M16 5h3v3" /></svg>
-);
 
 export default function Hero() {
   const hydrated = useHydrated((s) => s.hydrated);
@@ -56,7 +16,7 @@ export default function Hero() {
   const [q, setQ] = useState("");
   const router = useRouter();
 
-  // gentle pointer parallax for the background photo and tiles
+  // gentle pointer parallax for the background photo
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
   const mx = useSpring(rawX, { stiffness: 80, damping: 18 });
@@ -127,12 +87,8 @@ export default function Hero() {
           <Image src="/hero-books.png" alt="A stack of colourful hardback books on a sunlit table" fill sizes="(min-width: 640px) 90vw, 100vw" className="origin-[96%_74%] scale-[1.4] object-cover object-[88%_80%] sm:scale-[1.2]" />
         </div>
 
-        {/* Desktop: floating tiles around the books in the photo */}
-        <div aria-hidden className="relative hidden h-full min-h-[480px] lg:block">
-          <Tile tone="green" className="left-[6%] top-[14%]" mx={mx} my={my} depth={1.2} delay={0.3}><IdeaIcon /></Tile>
-          <Tile tone="lavender" className="left-[20%] top-[-3%]" mx={mx} my={my} depth={-0.9} delay={0.45}><AwardIcon /></Tile>
-          <Tile tone="peach" className="bottom-[2%] left-[2%]" mx={mx} my={my} depth={1.6} delay={0.6}><TargetIcon /></Tile>
-        </div>
+        {/* Desktop: keeps the right column open so the books in the photo show */}
+        <div aria-hidden className="relative hidden h-full min-h-[480px] lg:block" />
       </div>
       </div>
     </section>
