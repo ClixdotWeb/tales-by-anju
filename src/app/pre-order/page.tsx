@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getSnapshot } from "@/lib/server/data";
 import { PageHero } from "@/components/ui";
-import BookCover from "@/components/BookCover";
-import Countdown from "@/components/home/Countdown";
 import PreorderForm from "@/components/PreorderForm";
 import { Reveal } from "@/components/Reveal";
 import { Gift, Pen, Truck } from "@/components/Icons";
+import FeaturedPreBooks from "@/components/prebook/FeaturedPreBook";
+import FavoritesForm from "@/components/prebook/FavoritesForm";
 
 export const metadata: Metadata = { title: "Pre-Order", description: "Pre-order classics from their next print run at Tales by Anju, shipped the day new stock arrives." };
 
@@ -32,23 +31,47 @@ export default async function PreOrderPage() {
         ))}
       </section>
 
-      <section className="container space-y-10 pb-16">
-        {list.map((b, i) => (
-          <Reveal key={b.id}>
-            <article className={`grid items-center gap-8 rounded-4xl p-6 md:grid-cols-[260px_1fr] md:p-10 ${i % 2 ? "bg-white shadow-card" : "bg-page"}`}>
-              <div className="shelf mx-auto w-44 md:w-52"><Link href={`/book/${b.slug}`}><BookCover book={b} tilt sizes="220px" /></Link></div>
-              <div>
-                <p className="eyebrow">Arriving {new Date(b.releaseDate!).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}{b.signed && " · Signed"}</p>
-                <h2 className="mt-2 text-3xl font-bold" lang={b.language === "Malayalam" ? "ml" : undefined}>{b.title}</h2>
-                {b.titleEn && <p className="italic text-muted">{b.titleEn}</p>}
-                <p className="mt-1 text-sm text-muted">by {b.author} · {b.format} · {b.language}</p>
-                <p className="mt-3 max-w-xl text-ink/80">{b.description}</p>
-                <div className="mt-5"><Countdown date={b.releaseDate!} light /></div>
-                <PreorderForm book={b} />
-              </div>
-            </article>
+      {/* ---------- Option 1: featured books, direct pre-book ---------- */}
+      <section className="container pb-6 pt-4" aria-labelledby="prebook-now-h">
+        <Reveal className="text-center">
+          <p className="eyebrow">Option 1 · Featured releases</p>
+          <h2 id="prebook-now-h" className="section-title mt-1">Pre-book Now</h2>
+          <p className="mt-2 text-muted">Be the first to get our upcoming releases</p>
+        </Reveal>
+        <div className="mt-8"><FeaturedPreBooks /></div>
+      </section>
+
+      {/* divider */}
+      <div className="container py-8" role="presentation">
+        <div className="flex items-center gap-4">
+          <span className="h-px flex-1 bg-ink/15" />
+          <span className="rounded-full bg-page px-4 py-2 text-sm font-semibold text-ink/80">Can&apos;t find your book above?</span>
+          <span className="h-px flex-1 bg-ink/15" />
+        </div>
+      </div>
+
+      {/* ---------- Option 2: general pre-book request ---------- */}
+      <section className="container pb-16" aria-labelledby="fav-form-h">
+        <div className="mx-auto max-w-3xl">
+          <Reveal className="text-center">
+            <p className="eyebrow">Option 2 · Any book</p>
+            <h2 id="fav-form-h" className="section-title mt-1">Pre-book Your Favorites</h2>
+            <p className="mt-2 text-muted">Looking for a different book? Tell us and we&apos;ll reserve it for you.</p>
           </Reveal>
-        ))}
+          <div className="mt-8"><FavoritesForm /></div>
+        </div>
+      </section>
+
+      {/* ---------- Pay now: compact list (adds the pre-order to the cart) ---------- */}
+      <section className="container pb-16" aria-labelledby="pay-now-h">
+        <div className="mx-auto max-w-3xl">
+          <p className="eyebrow text-center">Prefer to pay now?</p>
+          <h2 id="pay-now-h" className="section-title mt-1 text-center">Pre-order with payment</h2>
+          <p className="mt-2 text-center text-muted">Add a pre-order to your cart and check out now. We ship it the day it arrives.</p>
+          <ul className="card mt-6 divide-y divide-ink/10 px-5 sm:px-6">
+            {list.map((b) => <li key={b.id}><PreorderForm book={b} /></li>)}
+          </ul>
+        </div>
       </section>
     </>
   );

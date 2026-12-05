@@ -6,7 +6,7 @@ import type { Book, Category, Order } from "../types";
 import { seedBooks, seedCategories } from "../seed";
 import {
   DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING,
-  type Coupon, type Customer, type Enquiry, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
+  type Coupon, type Customer, type Enquiry, type PreBooking, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
 } from "../shop";
 
 export const STORE_TAG = "store";
@@ -60,15 +60,16 @@ export async function getSnapshot(): Promise<Snapshot> {
 }
 
 /* ---------- admin & account reads (never cached) ---------- */
-export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; coupons: Coupon[] };
+export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[] };
 
 export async function loadAdminState(): Promise<AdminState> {
   const d = db();
-  const [orders, customers, returns, enquiries, coupons] = await Promise.all([
+  const [orders, customers, returns, enquiries, prebookings, coupons] = await Promise.all([
     d.select({ data: t.orders.data, status: t.orders.status }).from(t.orders).orderBy(desc(t.orders.createdAt)).limit(2000),
     d.select({ name: t.users.name, email: t.users.email, createdAt: t.users.createdAt }).from(t.users).where(eq(t.users.role, "customer")).orderBy(desc(t.users.createdAt)),
     d.select({ data: t.returns.data }).from(t.returns).orderBy(desc(t.returns.createdAt)),
     d.select({ data: t.enquiries.data }).from(t.enquiries).orderBy(desc(t.enquiries.createdAt)),
+    d.select({ data: t.prebookings.data }).from(t.prebookings).orderBy(desc(t.prebookings.createdAt)).limit(2000),
     getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
   ]);
   return {
@@ -76,6 +77,7 @@ export async function loadAdminState(): Promise<AdminState> {
     customers: customers.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
     returns: returns.map((r) => r.data),
     enquiries: enquiries.map((r) => r.data),
+    prebookings: prebookings.map((r) => r.data),
     coupons,
   };
 }

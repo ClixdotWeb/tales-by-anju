@@ -14,10 +14,12 @@ import { UserError, createSession, destroySession, getCurrentUser, rateLimit, re
 import { hashPassword, verifyPassword } from "./server/password";
 import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, type AdminState } from "./server/data";
 import { storeImage } from "./server/uploads";
+import { EMAIL_RE, isPhone, joinTitles, type PreBookPayload } from "./prebook";
+import { site } from "./site";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
   DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, couponDiscount, shippingMethods, stockStatus,
-  type Coupon, type Enquiry, type EnquiryStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
+  type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
 
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
@@ -252,6 +254,62 @@ export async function addEnquiry(input: { name: string; email: string; topic: st
   });
 }
 
+/**
+ * A pre-book request: "featured" (a featured book card) or "general" (the Pre-book Your Favorites form).
+ * Saved for the admin; the confirmation emails are mocked (logged to the server console) for now.
+ */
+export async function addPreBooking(input: PreBookPayload) {
+  return act<{ id: string; createdAt: string }>(async () => {
+    if (input?.type !== "featured" && input?.type !== "general") throw new UserError("Invalid pre-book type.");
+    const name = str(input.name, "Name", { min: 2, max: 100 });
+    const mail = email(input.email);
+    if (!EMAIL_RE.test(mail)) throw new UserError("Please enter a valid email.");
+    const phone = str(input.phone, "Phone", { max: 30 });
+    if (phone && !isPhone(phone)) throw new UserError("Please enter a valid phone number.");
+    const raw = Array.isArray(input.books) ? input.books.slice(0, 10) : [];
+    const books = raw
+      .map((b) => ({ title: str(b?.title, "Book title", { max: 200 }), author: str(b?.author, "Author", { max: 120 }) || undefined, qty: int(b?.qty, "Quantity", 1, 99) }))
+      .filter((b) => b.title);
+    if (!books.length) throw new UserError("Please add at least one book.");
+    const notes = str(input.notes, "Notes", { max: 2000 }) || undefined;
+    await rateLimit("prebook", 10, 60 * 60_000);
+
+    const p: PreBooking = {
+      id: newId("PB-"), type: input.type, name, email: mail, phone: phone || undefined, books,
+      quantity: books.reduce((n, b) => n + b.qty, 0), notes, status: "New", createdAt: new Date().toISOString(),
+    };
+    await db().insert(t.prebookings).values({ id: p.id, type: p.type, email: p.email, status: p.status, data: p });
+
+    const lines = books.map((b) => `  • ${b.title}${b.author ? ` by ${b.author}` : ""} × ${b.qty}`).join("\n");
+    console.log(`\n📧 [mock email to shop]
+To: ${site.email}
+Subject: New ${p.type} pre-book ${p.id}: ${joinTitles(books)}
+
+Name: ${name}
+Email: ${mail}
+Phone: ${phone || "-"}
+Books:
+${lines}
+Notes: ${notes ?? "-"}
+`);
+    console.log(`📧 [mock email to customer]
+To: ${mail}
+Subject: We've received your pre-booking (${p.id})
+
+Hi ${name.split(" ")[0]},
+
+Thank you! Your pre-booking for ${joinTitles(books)} has been received:
+${lines}
+
+We'll contact you at ${mail} when it's ready.
+
+With love from our shelves,
+Tales by Anju
+`);
+    return { id: p.id, createdAt: p.createdAt };
+  });
+}
+
 export async function requestReturn(input: { orderId: string; reason: string }) {
   return act<ReturnRequest>(async () => {
     const me = await requireUser();
@@ -467,6 +525,26 @@ export async function deleteEnquiry(id: string) {
   return act(async () => {
     await requireAdmin();
     await db().delete(t.enquiries).where(eq(t.enquiries.id, id));
+    return null;
+  });
+}
+
+const PB_STATUSES: PreBookStatus[] = ["New", "Contacted", "Fulfilled", "Cancelled"];
+export async function setPreBookingStatus(id: string, status: PreBookStatus) {
+  return act(async () => {
+    await requireAdmin();
+    if (!PB_STATUSES.includes(status)) throw new UserError("Unknown status.");
+    const [p] = await db().select().from(t.prebookings).where(eq(t.prebookings.id, id)).limit(1);
+    if (!p) throw new UserError("That pre-book request no longer exists.");
+    await db().update(t.prebookings).set({ status, data: { ...p.data, status } }).where(eq(t.prebookings.id, id));
+    return null;
+  });
+}
+
+export async function deletePreBooking(id: string) {
+  return act(async () => {
+    await requireAdmin();
+    await db().delete(t.prebookings).where(eq(t.prebookings.id, id));
     return null;
   });
 }

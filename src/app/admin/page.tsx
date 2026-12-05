@@ -8,7 +8,7 @@ import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Book, OrderStatus, StockStatus } from "@/lib/types";
-import { Play, Trash, Pen, Grid, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear } from "@/components/Icons";
+import { Play, Trash, Pen, Grid, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen } from "@/components/Icons";
 import Select from "@/components/Select";
 import EditBookModal from "@/components/admin/EditBookModal";
 import AddBookForm from "@/components/admin/AddBookForm";
@@ -16,7 +16,7 @@ import CategoriesManager from "@/components/admin/CategoriesManager";
 import TutorialModal from "@/components/admin/TutorialModal";
 import {
   PaymentsSection, ReturnsSection, ContentsSection, ShippingSection, CustomersSection,
-  CouponsSection, ReviewsSection, ReportsSection, EnquiriesSection, SettingsSection,
+  CouponsSection, ReviewsSection, ReportsSection, EnquiriesSection, PreBooksSection, SettingsSection,
 } from "@/components/admin/sections";
 
 const STOCK_OPTIONS = [{ value: "in_stock", label: "In stock" }, { value: "preorder", label: "Pre-order" }, { value: "out_of_stock", label: "Out of stock" }];
@@ -129,13 +129,14 @@ function ProductsTab() {
 }
 
 type Tab =
-  | "dashboard" | "orders" | "payments" | "returns" | "products" | "categories" | "contents"
+  | "dashboard" | "orders" | "prebooks" | "payments" | "returns" | "products" | "categories" | "contents"
   | "shipping" | "customers" | "coupons" | "reviews" | "reports" | "enquiries" | "settings";
 
 type IconC = (p: { size?: number }) => React.ReactElement;
 const TABS: { key: Tab; label: string; hint: string; Icon: IconC }[] = [
   { key: "dashboard", label: "Dashboard", hint: "", Icon: Grid },
   { key: "orders", label: "Orders", hint: "Track every order and update its status.", Icon: Cart },
+  { key: "prebooks", label: "Pre-books", hint: "Pre-book requests from the Pre-Order page: featured books and general requests.", Icon: BookOpen },
   { key: "payments", label: "Payments", hint: "How each order was paid, with totals by method.", Icon: Bank },
   { key: "returns", label: "Returns", hint: "Return requests from customers. Approve, reject or mark refunded.", Icon: Undo },
   { key: "products", label: "Products", hint: "Edit prices, stock and details, or add a new book.", Icon: Box },
@@ -157,6 +158,7 @@ export default function AdminPage() {
   const logout = useData((s) => s.logout);
   const orders = useData((s) => s.orders);
   const newEnquiries = useData((s) => s.enquiries.filter((e) => e.status === "New").length);
+  const newPreBooks = useData((s) => s.prebookings.filter((p) => p.status === "New").length);
   const openReturns = useData((s) => s.returns.filter((r) => r.status === "Requested").length);
   const catalog = useCatalog();
   const router = useRouter();
@@ -173,7 +175,7 @@ export default function AdminPage() {
   if (!loaded || user?.role !== "admin") return <div className="min-h-screen bg-[#EEEBE7] p-6"><div className="skeleton h-80 rounded-3xl" /></div>;
 
   const current = TABS.find((t) => t.key === tab)!;
-  const badges: Partial<Record<Tab, number>> = { enquiries: newEnquiries, returns: openReturns, orders: orders.filter((o) => o.status === "Placed").length };
+  const badges: Partial<Record<Tab, number>> = { prebooks: newPreBooks, enquiries: newEnquiries, returns: openReturns, orders: orders.filter((o) => o.status === "Placed").length };
   const cards = [
     { label: "Total revenue", value: formatPrice(stats.revenue), note: "from non-cancelled orders", dark: true, go: "reports" as Tab },
     { label: "Orders", value: orders.length, note: "all time", go: "orders" as Tab },
@@ -262,8 +264,9 @@ export default function AdminPage() {
               </span>
               <span className="hidden text-sm font-semibold text-gold-dark sm:inline">Watch →</span>
             </button>
-            {(newEnquiries > 0 || openReturns > 0) && (
+            {(newEnquiries > 0 || openReturns > 0 || newPreBooks > 0) && (
               <section className="mt-4 flex flex-wrap gap-3">
+                {newPreBooks > 0 && <button onClick={() => setTab("prebooks")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{newPreBooks} new pre-book request{newPreBooks > 1 ? "s" : ""} →</button>}
                 {newEnquiries > 0 && <button onClick={() => setTab("enquiries")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{newEnquiries} new enquir{newEnquiries > 1 ? "ies" : "y"} →</button>}
                 {openReturns > 0 && <button onClick={() => setTab("returns")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{openReturns} return request{openReturns > 1 ? "s" : ""} →</button>}
               </section>
@@ -277,6 +280,7 @@ export default function AdminPage() {
             </div>
             <div className="mt-5">
               {tab === "orders" && <OrdersTab />}
+              {tab === "prebooks" && <PreBooksSection />}
               {tab === "payments" && <PaymentsSection />}
               {tab === "returns" && <ReturnsSection />}
               {tab === "products" && <ProductsTab />}

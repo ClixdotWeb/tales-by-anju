@@ -28,6 +28,24 @@ export type ReturnStatus = "Requested" | "Approved" | "Rejected" | "Refunded";
 export type ReturnRequest = { id: string; orderId: string; email: string; reason: string; status: ReturnStatus; createdAt: string };
 export type EnquiryStatus = "New" | "Read" | "Replied";
 export type Enquiry = { id: string; name: string; email: string; topic: string; message: string; status: EnquiryStatus; createdAt: string };
+
+/** A pre-book request. "featured" = from a featured book card, "general" = the "Pre-book Your Favorites" form. */
+export type PreBookType = "featured" | "general";
+export type PreBookStatus = "New" | "Contacted" | "Fulfilled" | "Cancelled";
+export type PreBookLine = { title: string; author?: string; qty: number };
+export type PreBooking = {
+  id: string;
+  type: PreBookType;
+  name: string;
+  email: string;
+  phone?: string;
+  books: PreBookLine[];
+  /** Total copies across all books. */
+  quantity: number;
+  notes?: string;
+  status: PreBookStatus;
+  createdAt: string;
+};
 export type Review = { id: string; bookId: string; name: string; rating: number; text: string; date: string };
 export type Customer = { name: string; email: string; createdAt: string };
 

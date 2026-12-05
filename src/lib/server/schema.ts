@@ -1,6 +1,6 @@
 import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
 import type { Book, Category, Order, OrderStatus } from "../types";
-import type { Enquiry, EnquiryStatus, ReturnRequest, ReturnStatus, Review } from "../shop";
+import type { Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review } from "../shop";
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -84,3 +84,16 @@ export const enquiries = pgTable("enquiries", {
   data: jsonb("data").$type<Enquiry>().notNull(),
   createdAt: created(),
 });
+
+export const prebookings = pgTable(
+  "prebookings",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").$type<PreBooking["type"]>().notNull(),
+    email: text("email").notNull(),
+    status: text("status").$type<PreBookStatus>().notNull(),
+    data: jsonb("data").$type<PreBooking>().notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("prebookings_created_idx").on(t.createdAt)]
+);

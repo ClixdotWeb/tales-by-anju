@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
   DEFAULT_CONTENT, DEFAULT_SHIPPING, useCatalog, useCategories, useShop, useUI,
-  type Coupon, type EnquiryStatus, type ReturnStatus, type ShippingRates, useData,
+  type Coupon, type EnquiryStatus, type PreBookStatus, type PreBookType, type ReturnStatus, type ShippingRates, useData,
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { formatPrice } from "@/lib/currency";
@@ -509,6 +509,71 @@ export function EnquiriesSection() {
         </li>
       ))}
     </ul>
+  );
+}
+
+
+/* ================= Pre-books ================= */
+const PB_STATUSES: PreBookStatus[] = ["New", "Contacted", "Fulfilled", "Cancelled"];
+export function PreBooksSection() {
+  const list = useData((s) => s.prebookings);
+  const setStatus = useData((s) => s.setPreBookingStatus);
+  const del = useData((s) => s.deletePreBooking);
+  const toast = useUI((s) => s.toast);
+  const [filter, setFilter] = useState<"all" | PreBookType>("all");
+  if (!list.length) return <Empty>No pre-book requests yet. Requests from the Pre-Order page appear here.</Empty>;
+  const shown = filter === "all" ? list : list.filter((p) => p.type === filter);
+  const count = (t: PreBookType) => list.filter((p) => p.type === t).length;
+  const tone = (s: PreBookStatus) => (s === "New" ? "amber" : s === "Fulfilled" ? "green" : s === "Cancelled" ? "red" : "blue");
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="All requests" value={list.length} note={`${list.filter((p) => p.status === "New").length} new`} />
+        <Stat label="Featured books" value={count("featured")} note="from the book cards" />
+        <Stat label="General requests" value={count("general")} note="from Pre-book Your Favorites" />
+      </div>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Filter pre-books">
+        {([["all", "All"], ["featured", "Featured"], ["general", "General"]] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setFilter(k)} aria-pressed={filter === k} className={clsx("rounded-full px-4 py-1.5 text-sm font-medium", filter === k ? "bg-ink text-cream" : "bg-[#F6F3EF] text-ink/70 hover:text-ink")}>{l}</button>
+        ))}
+      </div>
+      <ul className="space-y-3">
+        {shown.map((p) => (
+          <li key={p.id} className={clsx("rounded-2xl border p-4", p.status === "New" ? "border-gold/60 bg-gold/5" : "border-ink/10")}>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Pill tone={p.type === "featured" ? "blue" : "grey"}>{p.type === "featured" ? "Featured book" : "General request"}</Pill>
+              <strong>{p.name}</strong>
+              <a href={`mailto:${p.email}`} className="text-xs text-muted underline-offset-2 hover:underline">{p.email}</a>
+              {p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="text-xs text-muted">{p.phone}</a>}
+              <span className="ml-auto flex items-center gap-2">
+                <span className="text-xs text-muted">{fmtDate(p.createdAt)}</span>
+                <Select
+                  variant="compact"
+                  label={`Status for ${p.id}`}
+                  value={p.status}
+                  onChange={async (v) => { if (await setStatus(p.id, v as PreBookStatus)) toast(`${p.id} marked ${v}`); }}
+                  options={PB_STATUSES.map((s) => ({ value: s, label: s }))}
+                  buttonClassName={clsx(tone(p.status) === "amber" && "!bg-gold/20", tone(p.status) === "green" && "!bg-[#E3F1E6]", tone(p.status) === "red" && "!bg-[#F8E1E1]", tone(p.status) === "blue" && "!bg-[#E1ECF6]")}
+                  align="right"
+                />
+              </span>
+            </div>
+            <ul className="mt-3 space-y-1 text-sm">
+              {p.books.map((b, i) => (
+                <li key={i} className="flex gap-2"><span className="font-semibold">{b.qty}×</span><span>{b.title}{b.author && <span className="text-muted"> · {b.author}</span>}</span></li>
+              ))}
+            </ul>
+            {p.notes && <p className="mt-2 whitespace-pre-line rounded-xl bg-[#F6F3EF] p-3 text-sm text-ink/80">{p.notes}</p>}
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span className="font-mono">{p.id}</span>
+              <span>· {p.quantity} cop{p.quantity === 1 ? "y" : "ies"}</span>
+              <a href={`mailto:${p.email}?subject=${encodeURIComponent(`Your pre-booking ${p.id}`)}`} onClick={() => p.status === "New" && setStatus(p.id, "Contacted")} className="btn-gold btn-sm ml-auto">Email customer</a>
+              <button onClick={async () => { if (confirm("Delete this pre-book request?") && (await del(p.id))) toast("Pre-book request deleted", { tone: "info" }); }} className="btn-ghost btn-sm text-[#7A2E2E]"><Trash size={14} /> Delete</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -12,7 +12,7 @@ import * as api from "./actions";
 import type { Result } from "./actions";
 import type { Snapshot } from "./server/data";
 import type { Book, Category, Order, OrderStatus, User } from "./types";
-import type { Coupon, Customer, Enquiry, EnquiryStatus, ReturnRequest, ReturnStatus, Review, ShippingRates, SiteContent } from "./shop";
+import type { Coupon, Customer, Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ShippingRates, SiteContent } from "./shop";
 import { useUI } from "./store";
 
 export type InitialData = Snapshot & { user: User | null };
@@ -22,6 +22,7 @@ export interface DataState extends InitialData {
   orders: Order[];
   returns: ReturnRequest[];
   enquiries: Enquiry[];
+  prebookings: PreBooking[];
   customers: Customer[];
   /** Admin: all coupons including switched-off ones (`coupons` only has active ones). */
   adminCoupons: Coupon[];
@@ -52,6 +53,8 @@ export interface DataState extends InitialData {
   setReturnStatus: (id: string, s: ReturnStatus) => Promise<boolean>;
   setEnquiryStatus: (id: string, s: EnquiryStatus) => Promise<boolean>;
   deleteEnquiry: (id: string) => Promise<boolean>;
+  setPreBookingStatus: (id: string, s: PreBookStatus) => Promise<boolean>;
+  deletePreBooking: (id: string) => Promise<boolean>;
   deleteReview: (id: string) => Promise<boolean>;
 }
 
@@ -69,6 +72,7 @@ const createDataStore = (init: InitialData) =>
       orders: [],
       returns: [],
       enquiries: [],
+      prebookings: [],
       customers: [],
       adminCoupons: [],
       privateLoaded: false,
@@ -88,7 +92,7 @@ const createDataStore = (init: InitialData) =>
       },
       logout: async () => {
         await api.logout();
-        set({ user: null, orders: [], returns: [], enquiries: [], customers: [], adminCoupons: [], privateLoaded: false });
+        set({ user: null, orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], privateLoaded: false });
       },
       updateAccount: async (patch) => {
         const r = await api.updateAccount(patch);
@@ -217,6 +221,16 @@ const createDataStore = (init: InitialData) =>
       deleteEnquiry: async (id) => {
         if (!ok(await api.deleteEnquiry(id))) return false;
         set((s) => ({ enquiries: s.enquiries.filter((e) => e.id !== id) }));
+        return true;
+      },
+      setPreBookingStatus: async (id, status) => {
+        if (!ok(await api.setPreBookingStatus(id, status))) return false;
+        set((s) => ({ prebookings: s.prebookings.map((p) => (p.id === id ? { ...p, status } : p)) }));
+        return true;
+      },
+      deletePreBooking: async (id) => {
+        if (!ok(await api.deletePreBooking(id))) return false;
+        set((s) => ({ prebookings: s.prebookings.filter((p) => p.id !== id) }));
         return true;
       },
       deleteReview: async (id) => {
