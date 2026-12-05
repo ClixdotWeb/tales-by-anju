@@ -1,0 +1,86 @@
+import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import type { Book, Category, Order, OrderStatus } from "../types";
+import type { Enquiry, EnquiryStatus, ReturnRequest, ReturnStatus, Review } from "../shop";
+
+const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+/** Each book is stored whole in `data`; id and slug are pulled out for lookups. */
+export const books = pgTable("books", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  data: jsonb("data").$type<Book>().notNull(),
+  position: integer("position").notNull().default(0),
+  deleted: boolean("deleted").notNull().default(false),
+  createdAt: created(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const categories = pgTable("categories", {
+  slug: text("slug").primaryKey(),
+  data: jsonb("data").$type<Category>().notNull(),
+  position: integer("position").notNull().default(0),
+  createdAt: created(),
+});
+
+/** Small editable settings: coupons, shipping rates, site content. */
+export const settings = pgTable("settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").notNull(),
+});
+
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  role: text("role").$type<"customer" | "admin">().notNull().default("customer"),
+  createdAt: created(),
+});
+
+/** Login sessions. `id` is the SHA-256 of the cookie token, so a leaked database can't be used to log in. */
+export const sessions = pgTable(
+  "sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId)]
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    status: text("status").$type<OrderStatus>().notNull(),
+    total: integer("total").notNull(),
+    data: jsonb("data").$type<Order>().notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt)]
+);
+
+export const reviews = pgTable("reviews", {
+  id: text("id").primaryKey(),
+  bookId: text("book_id").notNull(),
+  data: jsonb("data").$type<Review>().notNull(),
+  createdAt: created(),
+});
+
+export const returns = pgTable("returns", {
+  id: text("id").primaryKey(),
+  orderId: text("order_id").notNull(),
+  email: text("email").notNull(),
+  status: text("status").$type<ReturnStatus>().notNull(),
+  data: jsonb("data").$type<ReturnRequest>().notNull(),
+  createdAt: created(),
+});
+
+export const enquiries = pgTable("enquiries", {
+  id: text("id").primaryKey(),
+  status: text("status").$type<EnquiryStatus>().notNull(),
+  data: jsonb("data").$type<Enquiry>().notNull(),
+  createdAt: created(),
+});

@@ -7,6 +7,12 @@ import HideOnAdmin from "@/components/HideOnAdmin";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { site } from "@/lib/site";
+import { DataProvider } from "@/lib/data";
+import { getSnapshot } from "@/lib/server/data";
+import { getCurrentUser } from "@/lib/server/auth";
+
+// Pages read live data (books, prices, stock) from the database on each request.
+export const dynamic = "force-dynamic";
 
 const serif = Playfair_Display({ subsets: ["latin"], variable: "--font-serif", display: "swap" });
 const sans = Montserrat({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
@@ -41,7 +47,9 @@ const orgLd = {
   potentialAction: { "@type": "SearchAction", target: `${site.url}/search?q={query}`, "query-input": "required name=query" },
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [snapshot, me] = await Promise.all([getSnapshot(), getCurrentUser()]);
+  const user = me ? { name: me.name, email: me.email, role: me.role } : null;
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
       <head>
@@ -53,16 +61,18 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <a href="#main" className="sr-only z-[100] rounded-full bg-ink px-4 py-2 text-cream focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
           Skip to content
         </a>
-        <Providers>
-          <HideOnAdmin>
-            <AnnouncementBar />
-            <Header />
-          </HideOnAdmin>
-          <main id="main" tabIndex={-1} className="min-h-[60vh] focus:outline-none">{children}</main>
-          <HideOnAdmin>
-            <Footer />
-          </HideOnAdmin>
-        </Providers>
+        <DataProvider initial={{ ...snapshot, user }}>
+          <Providers>
+            <HideOnAdmin>
+              <AnnouncementBar />
+              <Header />
+            </HideOnAdmin>
+            <main id="main" tabIndex={-1} className="min-h-[60vh] focus:outline-none">{children}</main>
+            <HideOnAdmin>
+              <Footer />
+            </HideOnAdmin>
+          </Providers>
+        </DataProvider>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(orgLd) }} />
       </body>
     </html>

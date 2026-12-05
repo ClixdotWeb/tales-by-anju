@@ -1,16 +1,13 @@
 import type { Metadata } from "next";
-import { books, byAuthor, getBook, getCategory, related } from "@/lib/books";
+import { byAuthor, getBook, getCategory, related } from "@/lib/books";
+import { getSnapshot } from "@/lib/server/data";
 import { site } from "@/lib/site";
-import ProductDetail, { AddedBookFallback } from "@/components/product/ProductDetail";
+import ProductDetail, { BookNotFound } from "@/components/product/ProductDetail";
 
 type Props = { params: Promise<{ slug: string }> };
 
-export function generateStaticParams() {
-  return books.map((b) => ({ slug: b.slug }));
-}
-
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const b = getBook((await params).slug);
+  const b = getBook((await getSnapshot()).books, (await params).slug);
   if (!b) return { title: "Book" };
   const name = b.titleEn ? `${b.title} (${b.titleEn})` : b.title;
   return {
@@ -23,8 +20,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function BookPage({ params }: Props) {
   const { slug } = await params;
-  const book = getBook(slug);
-  if (!book) return <AddedBookFallback slug={slug} />; // books added in the admin demo live in localStorage
+  const { books, categories } = await getSnapshot();
+  const book = getBook(books, slug);
+  if (!book) return <BookNotFound />;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -40,7 +38,7 @@ export default async function BookPage({ params }: Props) {
     datePublished: book.publishedAt,
     image: `${site.url}${book.cover}`,
     description: book.description,
-    genre: getCategory(book.category)?.name,
+    genre: getCategory(categories, book.category)?.name,
     sku: book.id,
     ...(book.reviewCount ? { aggregateRating: { "@type": "AggregateRating", ratingValue: book.rating, reviewCount: book.reviewCount } } : {}),
     offers: {
@@ -52,10 +50,10 @@ export default async function BookPage({ params }: Props) {
     },
   };
 
-  const byThisAuthor = byAuthor(book.authorSlug).filter((b) => b.id !== book.id);
+  const byThisAuthor = byAuthor(books, book.authorSlug).filter((b) => b.id !== book.id);
   return (
     <>
-      <ProductDetail book={book} related={related(book)} byAuthor={byThisAuthor} />
+      <ProductDetail book={book} related={related(books, book)} byAuthor={byThisAuthor} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
     </>
   );

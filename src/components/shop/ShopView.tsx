@@ -6,7 +6,7 @@ import clsx from "clsx";
 import { AnimatePresence, motion } from "framer-motion";
 import type { Book } from "@/lib/types";
 import { useCatalog, useCategories, useHydrated } from "@/lib/store";
-import { authors as allAuthors, discountPct, search, sortBooks, sortOptions, type SortKey } from "@/lib/books";
+import { authorsOf, discountPct, search, sortBooks, sortOptions, type SortKey } from "@/lib/books";
 import { usePrice } from "@/lib/hooks";
 import ProductCard, { ProductCardSkeleton } from "../ProductCard";
 import Overlay from "../Overlay";
@@ -57,11 +57,12 @@ export default function ShopView({ fixedCategory, query, preorderOnly }: { fixed
   const params = useSearchParams();
   const catalog = useCatalog();
   const categories = useCategories();
+  const allAuthors = useMemo(() => authorsOf(catalog), [catalog]);
   const hydrated = useHydrated((s) => s.hydrated);
   const price = usePrice();
 
   const base = useMemo(() => {
-    let l: Book[] = query !== undefined ? search(query, 999).map((b) => catalog.find((c) => c.id === b.id)!).filter(Boolean) : catalog;
+    let l: Book[] = query !== undefined ? search(catalog, categories, query, 999).map((b) => catalog.find((c) => c.id === b.id)!).filter(Boolean) : catalog;
     if (fixedCategory) l = l.filter((b) => b.category === fixedCategory);
     if (preorderOnly) l = l.filter((b) => b.status === "preorder");
     return l;

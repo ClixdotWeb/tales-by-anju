@@ -1,14 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useShop, useHydrated } from "@/lib/store";
+import { useShop, useHydrated, useData } from "@/lib/store";
 
 /** Not a <form>: it is rendered inside the checkout form, and nested forms are invalid HTML. */
 export default function CouponBox() {
   const coupon = useShop((s) => s.coupon);
   const setCoupon = useShop((s) => s.setCoupon);
   const hydrated = useHydrated((s) => s.hydrated);
-  const coupons = useShop((s) => s.coupons);
+  const coupons = useData((s) => s.coupons);
   const find = (code: string) => coupons.find((c) => c.code === code && c.active);
   const [code, setCode] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null);

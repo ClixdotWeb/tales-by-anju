@@ -341,18 +341,12 @@ export default function ProductDetail({ book: seed, related, byAuthor }: { book:
   );
 }
 
-/** Renders admin-added books (stored in this browser) or a not-found message. */
-export function AddedBookFallback({ slug }: { slug: string }) {
-  const hydrated = useHydrated((s) => s.hydrated);
-  const book = useShop((s) => s.addedBooks.find((b) => b.slug === slug));
-  if (!hydrated) return <div className="container py-24"><div className="skeleton mx-auto h-96 max-w-3xl" /></div>;
-  if (!book)
-    return (
-      <section className="container py-24 text-center">
-        <h1 className="text-4xl font-bold">We couldn&apos;t find that book</h1>
-        <p className="mt-3 text-muted">It may have sold out or moved shelves.</p>
-        <Link href="/shop" className="btn-gold mt-6">Browse all books</Link>
-      </section>
-    );
-  return <ProductDetail book={book} related={[]} byAuthor={[]} />;
+export function BookNotFound() {
+  return (
+    <section className="container py-24 text-center">
+      <h1 className="text-4xl font-bold">We couldn&apos;t find that book</h1>
+      <p className="mt-3 text-muted">It may have sold out or moved shelves.</p>
+      <Link href="/shop" className="btn-gold mt-6">Browse all books</Link>
+    </section>
+  );
 }

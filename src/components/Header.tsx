@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { motion } from "framer-motion";
 import { nav, site, whatsappLink } from "@/lib/site";
-import { useCartLines, useShop, useUI, useHydrated } from "@/lib/store";
+import { useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { CURRENCIES, type Currency } from "@/lib/currency";
 import { Logo } from "./Logo";
 import Overlay from "./Overlay";
@@ -24,8 +24,8 @@ function Count({ n }: { n: number }) {
 
 function AccountMenu() {
   const [open, setOpen] = useState(false);
-  const user = useShop((s) => s.user);
-  const logout = useShop((s) => s.logout);
+  const user = useData((s) => s.user);
+  const logout = useData((s) => s.logout);
   const hydrated = useHydrated((s) => s.hydrated);
   const ref = useRef<HTMLDivElement>(null);
 

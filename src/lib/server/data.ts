@@ -1,0 +1,95 @@
+import { unstable_cache } from "next/cache";
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { db } from "./db";
+import * as t from "./schema";
+import type { Book, Category, Order } from "../types";
+import { seedBooks, seedCategories } from "../seed";
+import {
+  DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING,
+  type Coupon, type Customer, type Enquiry, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
+} from "../shop";
+
+export const STORE_TAG = "store";
+
+/** Everything every visitor needs: the catalogue and public shop settings. */
+export type Snapshot = {
+  books: Book[];
+  categories: Category[];
+  coupons: Coupon[];
+  shipping: ShippingRates;
+  content: SiteContent;
+  reviews: Review[];
+};
+
+/** Used when no database is configured yet: the starting catalogue, read-only. */
+const FALLBACK: Snapshot = {
+  books: seedBooks, categories: seedCategories, coupons: DEFAULT_COUPONS, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
+};
+
+export async function getSetting<T>(key: "coupons" | "shipping" | "content", fallback: T): Promise<T> {
+  const r = await db().select({ value: t.settings.value }).from(t.settings).where(eq(t.settings.key, key)).limit(1);
+  return (r[0]?.value as T) ?? fallback;
+}
+
+async function loadSnapshot(): Promise<Snapshot> {
+  const d = db();
+  const [books, categories, coupons, shipping, content, reviews] = await Promise.all([
+    d.select({ data: t.books.data }).from(t.books).where(eq(t.books.deleted, false)).orderBy(asc(t.books.position), asc(t.books.createdAt)),
+    d.select({ data: t.categories.data }).from(t.categories).orderBy(asc(t.categories.position), asc(t.categories.createdAt)),
+    getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
+    getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
+    getSetting<SiteContent>("content", DEFAULT_CONTENT),
+    d.select({ data: t.reviews.data }).from(t.reviews).orderBy(desc(t.reviews.createdAt)).limit(500),
+  ]);
+  return {
+    books: books.map((r) => r.data),
+    categories: categories.map((r) => r.data),
+    coupons: coupons.filter((c) => c.active),
+    shipping,
+    content,
+    reviews: reviews.map((r) => r.data),
+  };
+}
+
+const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [STORE_TAG], revalidate: 300 });
+
+/** Cached catalogue; admin changes clear the cache straight away. */
+export async function getSnapshot(): Promise<Snapshot> {
+  if (!process.env.DATABASE_URL) return FALLBACK;
+  return cachedSnapshot();
+}
+
+/* ---------- admin & account reads (never cached) ---------- */
+export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; coupons: Coupon[] };
+
+export async function loadAdminState(): Promise<AdminState> {
+  const d = db();
+  const [orders, customers, returns, enquiries, coupons] = await Promise.all([
+    d.select({ data: t.orders.data, status: t.orders.status }).from(t.orders).orderBy(desc(t.orders.createdAt)).limit(2000),
+    d.select({ name: t.users.name, email: t.users.email, createdAt: t.users.createdAt }).from(t.users).where(eq(t.users.role, "customer")).orderBy(desc(t.users.createdAt)),
+    d.select({ data: t.returns.data }).from(t.returns).orderBy(desc(t.returns.createdAt)),
+    d.select({ data: t.enquiries.data }).from(t.enquiries).orderBy(desc(t.enquiries.createdAt)),
+    getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
+  ]);
+  return {
+    orders: orders.map((r) => ({ ...r.data, status: r.status })),
+    customers: customers.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
+    returns: returns.map((r) => r.data),
+    enquiries: enquiries.map((r) => r.data),
+    coupons,
+  };
+}
+
+export async function loadCustomerState(email: string) {
+  const d = db();
+  const [orders, returns] = await Promise.all([
+    d.select({ data: t.orders.data, status: t.orders.status }).from(t.orders).where(eq(t.orders.email, email)).orderBy(desc(t.orders.createdAt)),
+    d.select({ data: t.returns.data }).from(t.returns).where(eq(t.returns.email, email)).orderBy(desc(t.returns.createdAt)),
+  ]);
+  return { orders: orders.map((r) => ({ ...r.data, status: r.status })), returns: returns.map((r) => r.data) };
+}
+
+export async function booksByIds(ids: string[]) {
+  if (!ids.length) return [];
+  return db().select().from(t.books).where(inArray(t.books.id, ids));
+}

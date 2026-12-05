@@ -3,72 +3,21 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useMemo } from "react";
-import type { Address, Book, CartItem, Category, Order, OrderStatus, User } from "./types";
+import type { Address, Book, CartItem, Category } from "./types";
 import type { Currency } from "./currency";
-import { books as seedBooks, categories as seedCategories } from "./books";
+import { couponDiscount } from "./shop";
+import { useData } from "./data";
 
-/* ---------------- Coupons, shipping & site content (editable in admin) ---------------- */
-export type Coupon = { code: string; label: string; type: "pct" | "flat" | "ship"; value: number; active: boolean };
-export const DEFAULT_COUPONS: Coupon[] = [
-  { code: "TALES10", label: "10% off your order", type: "pct", value: 10, active: true },
-  { code: "WELCOME50", label: "₹50 off", type: "flat", value: 50, active: true },
-  { code: "FREESHIP", label: "Free shipping", type: "ship", value: 0, active: true },
-];
+// Shared shop rules and types live in ./shop so the server can use them too.
+export {
+  DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, deliveryEstimate, shippingMethods,
+  type Coupon, type Enquiry, type EnquiryStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingMethod, type ShippingRates, type SiteContent,
+} from "./shop";
+export { useData } from "./data";
 
-export type ShippingRates = { freeThreshold: number; inStd: number; inExp: number; ukStd: number; ukExp: number; intlStd: number; intlExp: number };
-export const DEFAULT_SHIPPING: ShippingRates = { freeThreshold: 999, inStd: 49, inExp: 129, ukStd: 899, ukExp: 1499, intlStd: 1199, intlExp: 1999 };
-
-export type SiteContent = { announcements: string[]; heroTitle: string; heroSubtitle: string };
-export const DEFAULT_CONTENT: SiteContent = {
-  announcements: [
-    "Malayalam & English books delivered worldwide",
-    "Free shipping in India on orders over ₹999",
-    "Welcome to Tales by Anju: use TALES10 for 10% off your first order",
-  ],
-  heroTitle: "Find the book you've been longing to read.",
-  heroSubtitle: "Malayalam & English books, hand-picked in Kochi and delivered worldwide.",
-};
-
-export type ReturnStatus = "Requested" | "Approved" | "Rejected" | "Refunded";
-export type ReturnRequest = { id: string; orderId: string; email: string; reason: string; status: ReturnStatus; createdAt: string };
-export type EnquiryStatus = "New" | "Read" | "Replied";
-export type Enquiry = { id: string; name: string; email: string; topic: string; message: string; status: EnquiryStatus; createdAt: string };
-
-export type ShippingMethod = { id: string; label: string; eta: string; price: number };
-export function shippingMethods(country: string, subtotal: number, r: ShippingRates = DEFAULT_SHIPPING): ShippingMethod[] {
-  if (country === "India")
-    return [
-      { id: "std", label: "Standard (India Post / courier)", eta: "3–6 business days", price: subtotal >= r.freeThreshold ? 0 : r.inStd },
-      { id: "exp", label: "Express courier", eta: "1–3 business days", price: r.inExp },
-    ];
-  if (country === "United Kingdom")
-    return [
-      { id: "std", label: "International Standard (UK)", eta: "7–12 business days", price: r.ukStd },
-      { id: "exp", label: "International Express (UK)", eta: "4–6 business days", price: r.ukExp },
-    ];
-  return [
-    { id: "std", label: "International Standard", eta: "8–14 business days", price: r.intlStd },
-    { id: "exp", label: "International Express", eta: "5–8 business days", price: r.intlExp },
-  ];
-}
-
-export function deliveryEstimate(input: string) {
-  const v = input.trim();
-  if (/^\d{6}$/.test(v)) {
-    if (/^6[7-9]/.test(v)) return "Kerala: delivered in 2–3 business days";
-    return "India: delivered in 4–6 business days";
-  }
-  if (/^[A-Za-z]{1,2}\d/.test(v)) return "United Kingdom: delivered in 7–12 business days";
-  if (v.length > 1) return "International: delivered in 8–14 business days";
-  return null;
-}
-
-/* ---------------- Persisted store ---------------- */
-export type Review = { id: string; bookId: string; name: string; rating: number; text: string; date: string };
-type BookPatch = Partial<Omit<Book, "id" | "slug">> & {
-  deleted?: boolean;
-};
-
+/* ---------------- This browser only (persisted in localStorage) ----------------
+   Cart, wishlist, compare list, recently viewed, currency, saved addresses and small UI flags.
+   Everything shared (books, orders, accounts, settings) lives on the server: see ./data and ./actions. */
 interface ShopState {
   cart: CartItem[];
   wishlist: string[];
@@ -77,22 +26,9 @@ interface ShopState {
   currency: Currency;
   coupon: string | null;
   orderNote: string;
-  user: User | null;
-  users: (User & { password: string })[];
   addresses: Address[];
-  orders: Order[];
-  reviews: Review[];
-  overrides: Record<string, BookPatch>;
-  addedBooks: Book[];
-  addedCategories: Category[];
-  categoryEdits: Record<string, Partial<Omit<Category, "slug">>>;
   cookieConsent: "accepted" | "declined" | null;
   announcementClosed: boolean;
-  coupons: Coupon[];
-  shipping: ShippingRates;
-  content: SiteContent;
-  returns: ReturnRequest[];
-  enquiries: Enquiry[];
 
   addToCart: (id: string, qty?: number) => void;
   setQty: (id: string, qty: number) => void;
@@ -105,37 +41,13 @@ interface ShopState {
   setCurrency: (c: Currency) => void;
   setCoupon: (c: string | null) => void;
   setOrderNote: (n: string) => void;
-  register: (u: { name: string; email: string; password: string }) => string | null;
-  login: (email: string, password: string) => string | null;
-  loginWithGoogleDemo: () => void;
-  logout: () => void;
   saveAddress: (a: Omit<Address, "id"> & { id?: string }) => void;
   deleteAddress: (id: string) => void;
-  placeOrder: (o: Omit<Order, "id" | "createdAt" | "status">) => Order;
-  setOrderStatus: (id: string, s: OrderStatus) => void;
-  addReview: (r: Omit<Review, "id" | "date">) => void;
-  patchBook: (id: string, patch: BookPatch) => void;
-  addBook: (b: Book) => void;
-  addCategory: (c: Category) => void;
-  updateCategory: (slug: string, patch: Partial<Omit<Category, "slug">>) => void;
-  deleteCategory: (slug: string) => void;
   setCookieConsent: (v: "accepted" | "declined") => void;
-  saveCoupon: (c: Coupon, originalCode?: string) => void;
-  deleteCoupon: (code: string) => void;
-  setShipping: (r: ShippingRates) => void;
-  setContent: (c: SiteContent) => void;
-  requestReturn: (orderId: string, email: string, reason: string) => void;
-  setReturnStatus: (id: string, s: ReturnStatus) => void;
-  addEnquiry: (e: Omit<Enquiry, "id" | "status" | "createdAt">) => void;
-  setEnquiryStatus: (id: string, s: EnquiryStatus) => void;
-  deleteEnquiry: (id: string) => void;
-  deleteReview: (id: string) => void;
-  updateAccount: (email: string, patch: { name?: string; email?: string; password?: string }) => string | null;
-  resetDemoData: () => void;
   closeAnnouncement: () => void;
 }
 
-const ADMIN_DEMO = { name: "Anju (Admin)", email: "admin@talesbyanju.example", password: "admin123", role: "admin" as const };
+const LOCAL_KEYS = ["cart", "wishlist", "compare", "recent", "currency", "coupon", "orderNote", "addresses", "cookieConsent", "announcementClosed"] as const;
 
 export const useShop = create<ShopState>()(
   persist(
@@ -147,22 +59,9 @@ export const useShop = create<ShopState>()(
       currency: "INR",
       coupon: null,
       orderNote: "",
-      user: null,
-      users: [ADMIN_DEMO],
       addresses: [],
-      orders: [],
-      reviews: [],
-      overrides: {},
-      addedBooks: [],
-      addedCategories: [],
-      categoryEdits: {},
       cookieConsent: null,
       announcementClosed: false,
-      coupons: DEFAULT_COUPONS,
-      shipping: DEFAULT_SHIPPING,
-      content: DEFAULT_CONTENT,
-      returns: [],
-      enquiries: [],
 
       addToCart: (id, qty = 1) =>
         set((s) => {
@@ -195,97 +94,23 @@ export const useShop = create<ShopState>()(
       setCurrency: (currency) => set({ currency }),
       setCoupon: (coupon) => set({ coupon }),
       setOrderNote: (orderNote) => set({ orderNote }),
-
-      // Demo auth only — stored in this browser. Replace with NextAuth/Supabase for production.
-      register: ({ name, email, password }) => {
-        const e = email.trim().toLowerCase();
-        if (get().users.some((u) => u.email === e)) return "An account with this email already exists.";
-        const user = { name, email: e, password, role: "customer" as const };
-        set((s) => ({ users: [...s.users, user], user: { name, email: e, role: "customer" } }));
-        return null;
-      },
-      login: (email, password) => {
-        const u = get().users.find((x) => x.email === email.trim().toLowerCase());
-        if (!u || u.password !== password) return "Email or password is incorrect.";
-        set({ user: { name: u.name, email: u.email, role: u.role } });
-        return null;
-      },
-      loginWithGoogleDemo: () => set({ user: { name: "Google Reader", email: "reader@gmail.example", role: "customer" } }),
-      logout: () => set({ user: null }),
-
       saveAddress: (a) =>
         set((s) => {
           if (a.id) return { addresses: s.addresses.map((x) => (x.id === a.id ? ({ ...a, id: a.id } as Address) : x)) };
           return { addresses: [...s.addresses, { ...a, id: crypto.randomUUID() } as Address] };
         }),
       deleteAddress: (id) => set((s) => ({ addresses: s.addresses.filter((a) => a.id !== id) })),
-
-      placeOrder: (o) => {
-        const order: Order = {
-          ...o,
-          id: "TBA-" + Date.now().toString(36).toUpperCase().slice(-6) + Math.floor(Math.random() * 90 + 10),
-          createdAt: new Date().toISOString(),
-          status: "Placed",
-        };
-        set((s) => ({
-          orders: [order, ...s.orders],
-          overrides: o.items.reduce((acc, it) => {
-            const base = [...seedBooks, ...s.addedBooks].find((b) => b.id === it.id);
-            if (!base || base.status === "preorder" || base.format === "eBook") return acc;
-            const cur = acc[it.id]?.stock ?? base.stock;
-            return { ...acc, [it.id]: { ...acc[it.id], stock: Math.max(0, cur - it.qty) } };
-          }, s.overrides),
-        }));
-        return order;
-      },
-      setOrderStatus: (id, status) => set((s) => ({ orders: s.orders.map((o) => (o.id === id ? { ...o, status } : o)) })),
-      addReview: (r) =>
-        set((s) => ({ reviews: [{ ...r, id: crypto.randomUUID(), date: new Date().toISOString() }, ...s.reviews] })),
-      patchBook: (id, patch) => set((s) => ({ overrides: { ...s.overrides, [id]: { ...s.overrides[id], ...patch } } })),
-      addBook: (b) => set((s) => ({ addedBooks: [...s.addedBooks, b] })),
-      addCategory: (c) => set((s) => ({ addedCategories: [...s.addedCategories, { ...c, custom: true }] })),
-      updateCategory: (slug, patch) =>
-        set((s) =>
-          s.addedCategories.some((c) => c.slug === slug)
-            ? { addedCategories: s.addedCategories.map((c) => (c.slug === slug ? { ...c, ...patch } : c)) }
-            : { categoryEdits: { ...s.categoryEdits, [slug]: { ...s.categoryEdits[slug], ...patch } } }
-        ),
-      deleteCategory: (slug) => set((s) => ({ addedCategories: s.addedCategories.filter((c) => c.slug !== slug) })),
       setCookieConsent: (cookieConsent) => set({ cookieConsent }),
-      saveCoupon: (c, originalCode) =>
-        set((s) => {
-          const code = c.code.trim().toUpperCase();
-          const rest = s.coupons.filter((x) => x.code !== (originalCode ?? code) && x.code !== code);
-          return { coupons: [...rest, { ...c, code }].sort((a, b) => a.code.localeCompare(b.code)) };
-        }),
-      deleteCoupon: (code) => set((s) => ({ coupons: s.coupons.filter((c) => c.code !== code), coupon: s.coupon === code ? null : s.coupon })),
-      setShipping: (shipping) => set({ shipping }),
-      setContent: (content) => set({ content }),
-      requestReturn: (orderId, email, reason) =>
-        set((s) => ({ returns: [{ id: "RET-" + Date.now().toString(36).toUpperCase(), orderId, email, reason, status: "Requested", createdAt: new Date().toISOString() }, ...s.returns] })),
-      setReturnStatus: (id, status) => set((s) => ({ returns: s.returns.map((r) => (r.id === id ? { ...r, status } : r)) })),
-      addEnquiry: (e) => set((s) => ({ enquiries: [{ ...e, id: crypto.randomUUID(), status: "New", createdAt: new Date().toISOString() }, ...s.enquiries] })),
-      setEnquiryStatus: (id, status) => set((s) => ({ enquiries: s.enquiries.map((e) => (e.id === id ? { ...e, status } : e)) })),
-      deleteEnquiry: (id) => set((s) => ({ enquiries: s.enquiries.filter((e) => e.id !== id) })),
-      deleteReview: (id) => set((s) => ({ reviews: s.reviews.filter((r) => r.id !== id) })),
-      updateAccount: (email, patch) => {
-        const s = get();
-        const newEmail = patch.email?.trim().toLowerCase();
-        if (newEmail && newEmail !== email && s.users.some((u) => u.email === newEmail)) return "Another account already uses that email.";
-        const users = s.users.map((u) => (u.email === email ? { ...u, ...(patch.name ? { name: patch.name } : {}), ...(newEmail ? { email: newEmail } : {}), ...(patch.password ? { password: patch.password } : {}) } : u));
-        const me = users.find((u) => u.email === (newEmail ?? email));
-        set({ users, user: me && s.user?.email === email ? { name: me.name, email: me.email, role: me.role } : s.user });
-        return null;
-      },
-      resetDemoData: () =>
-        set({ orders: [], reviews: [], overrides: {}, addedBooks: [], addedCategories: [], categoryEdits: {}, coupons: DEFAULT_COUPONS, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, returns: [], enquiries: [], coupon: null }),
       closeAnnouncement: () => set({ announcementClosed: true }),
     }),
     {
       name: "tales-by-anju",
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => localStorage),
       skipHydration: true, // rehydrated in <Providers/> after mount to avoid SSR mismatches
+      partialize: (s) => Object.fromEntries(LOCAL_KEYS.map((k) => [k, s[k]])) as Partial<ShopState>,
+      // v1 kept demo orders, accounts and admin edits in the browser; keep only the local bits.
+      migrate: (old) => Object.fromEntries(LOCAL_KEYS.filter((k) => old && k in (old as object)).map((k) => [k, (old as Record<string, unknown>)[k]])) as Partial<ShopState>,
     }
   )
 );
@@ -296,59 +121,38 @@ export const useHydrated = create<{ hydrated: boolean; set: () => void }>((set) 
   set: () => set({ hydrated: true }),
 }));
 
-/* ---------------- Catalog with admin overrides ---------------- */
-function applyPatch(b: Book, p?: BookPatch): Book {
-  if (!p) return b;
-  const merged = { ...b, ...p } as Book;
-  if (p.stock !== undefined && b.status !== "preorder" && p.status === undefined) {
-    merged.status = p.stock > 0 ? "in_stock" : "out_of_stock";
-  }
-  return merged;
-}
-
+/* ---------------- Catalogue (from the server) ---------------- */
 export function useCatalog(): Book[] {
-  const overrides = useShop((s) => s.overrides);
-  const added = useShop((s) => s.addedBooks);
-  return useMemo(
-    () => [...seedBooks, ...added].map((b) => applyPatch(b, overrides[b.id])).filter((b) => !overrides[b.id]?.deleted),
-    [overrides, added]
-  );
+  return useData((s) => s.books);
 }
 
-/* ---------------- Categories (built-in + added in admin) ---------------- */
 export const categoryImage = (c: Category) => c.image || (c.custom ? "/gallery/gallery-6.jpg" : `/categories/${c.slug}.jpg`);
 
 export function useCategories(): Category[] {
-  const added = useShop((s) => s.addedCategories);
-  const edits = useShop((s) => s.categoryEdits);
-  const hydrated = useHydrated((s) => s.hydrated);
-  return useMemo(() => {
-    if (!hydrated) return seedCategories; // match server render
-    return [...seedCategories.map((c) => ({ ...c, ...edits[c.slug] })), ...added];
-  }, [added, edits, hydrated]);
+  return useData((s) => s.categories);
 }
 
 export function useCategory(slug: string): Category | undefined {
-  return useCategories().find((c) => c.slug === slug);
+  return useData((s) => s.categories.find((c) => c.slug === slug));
 }
 
+/** The latest copy of a book (e.g. after an admin edit or a purchase), falling back to what the page rendered with. */
 export function useBook(book: Book): Book {
-  const p = useShop((s) => s.overrides[book.id]);
-  return useMemo(() => applyPatch(book, p), [book, p]);
+  return useData((s) => s.books.find((b) => b.id === book.id)) ?? book;
 }
 
 export function useCartLines() {
   const cart = useShop((s) => s.cart);
   const catalog = useCatalog();
   const coupon = useShop((s) => s.coupon);
-  const coupons = useShop((s) => s.coupons);
+  const coupons = useData((s) => s.coupons);
   return useMemo(() => {
     const lines = cart
       .map((i) => ({ ...i, book: catalog.find((b) => b.id === i.id)! }))
       .filter((l) => l.book);
     const subtotal = lines.reduce((s, l) => s + l.book.price * l.qty, 0);
     const c = coupon ? coupons.find((x) => x.code === coupon && x.active) ?? null : null;
-    const discount = !c ? 0 : c.type === "pct" ? Math.round((subtotal * c.value) / 100) : c.type === "flat" ? Math.min(c.value, subtotal) : 0;
+    const discount = couponDiscount(c, subtotal);
     const count = lines.reduce((s, l) => s + l.qty, 0);
     return { lines, subtotal, discount, count, freeShip: c?.type === "ship" };
   }, [cart, catalog, coupon, coupons]);

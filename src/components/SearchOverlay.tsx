@@ -4,8 +4,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { useCategories, useUI } from "@/lib/store";
-import { authors, search } from "@/lib/books";
+import { useCatalog, useCategories, useUI } from "@/lib/store";
+import { authorsOf, search } from "@/lib/books";
 import { usePrice } from "@/lib/hooks";
 import Overlay from "./Overlay";
 import { Search as SearchIcon } from "./Icons";
@@ -27,7 +27,9 @@ export default function SearchOverlay() {
   }, [q]);
   useEffect(() => { if (!open) setQ(""); }, [open]);
 
-  const results = useMemo(() => search(debounced, 6), [debounced]);
+  const catalog = useCatalog();
+  const authors = useMemo(() => authorsOf(catalog), [catalog]);
+  const results = useMemo(() => search(catalog, categories, debounced, 6), [catalog, categories, debounced]);
   const t = debounced.trim().toLowerCase();
   const matchedAuthors = t ? authors.filter((a) => a.name.toLowerCase().includes(t)).slice(0, 4) : [];
   const matchedCats = t ? categories.filter((c) => c.name.toLowerCase().includes(t) || c.nameMl.includes(debounced.trim())).slice(0, 4) : [];

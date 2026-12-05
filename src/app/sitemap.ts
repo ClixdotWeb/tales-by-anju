@@ -1,8 +1,11 @@
 import type { MetadataRoute } from "next";
-import { books, categories } from "@/lib/books";
+import { getSnapshot } from "@/lib/server/data";
 import { policies, site } from "@/lib/site";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export const dynamic = "force-dynamic";
+
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  const { books, categories } = await getSnapshot();
   const now = new Date();
   const staticRoutes = ["", "/about", "/shop", "/categories", "/pre-order", "/gallery", "/contact"].map((p) => ({
     url: `${site.url}${p}`, lastModified: now, changeFrequency: "weekly" as const, priority: p === "" ? 1 : 0.7,

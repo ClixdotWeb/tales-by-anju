@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import type { Book, StockStatus } from "@/lib/types";
-import { useCategories, useShop, useUI } from "@/lib/store";
+import { useCategories, useShop, useUI, useData } from "@/lib/store";
 import Overlay from "../Overlay";
 import Select from "../Select";
 
@@ -23,7 +23,7 @@ const toForm = (b: Book): Form => ({
 
 /** Full edit form for one book. Saves through the store's patchBook, so changes show across the shop. */
 export default function EditBookModal({ book, onClose }: { book: Book | null; onClose: () => void }) {
-  const patch = useShop((s) => s.patchBook);
+  const patch = useData((s) => s.patchBook);
   const toast = useUI((s) => s.toast);
   const categories = useCategories();
   const [f, setF] = useState<Form | null>(null);
@@ -39,7 +39,7 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
   };
   const n = (v: string) => Math.max(0, Math.round(Number(v)));
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const er: typeof errors = {};
     if (!f.title.trim()) er.title = "Title is required.";
@@ -51,13 +51,14 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
     setErrors(er);
     if (Object.keys(er).length) return;
 
-    patch(book.id, {
+    const saved = await patch(book.id, {
       title: f.title.trim(), titleEn: f.titleEn.trim() || null, author: f.author.trim(), authorSlug: slugify(f.author),
       category: f.category, language: f.language as Book["language"], format: f.format as Book["format"],
       price: n(f.price), compareAt: f.compareAt ? n(f.compareAt) : null, stock: n(f.stock), status: f.status,
       pages: f.pages ? n(f.pages) : book.pages, publisher: f.publisher.trim(), isbn: f.isbn.trim() || "Not listed",
       description: f.description.trim(), descriptionMl: f.descriptionMl.trim() || null,
     });
+    if (!saved) return;
     toast(`Saved “${f.titleEn.trim() || f.title.trim()}”`);
     onClose();
   };

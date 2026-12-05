@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
   DEFAULT_CONTENT, DEFAULT_SHIPPING, useCatalog, useCategories, useShop, useUI,
-  type Coupon, type EnquiryStatus, type ReturnStatus, type ShippingRates,
+  type Coupon, type EnquiryStatus, type ReturnStatus, type ShippingRates, useData,
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { formatPrice } from "@/lib/currency";
@@ -61,8 +61,8 @@ function NumField({ id, label, value, onChange }: { id: string; label: string; v
 
 /* ================= Payments ================= */
 export function PaymentsSection() {
-  const orders = useShop((s) => s.orders);
-  const returns = useShop((s) => s.returns);
+  const orders = useData((s) => s.orders);
+  const returns = useData((s) => s.returns);
   const refunded = new Set(returns.filter((r) => r.status === "Refunded").map((r) => r.orderId));
   const state = (o: (typeof orders)[number]) =>
     refunded.has(o.id) ? { t: "Refunded", tone: "grey" as const }
@@ -105,9 +105,9 @@ export function PaymentsSection() {
 /* ================= Returns ================= */
 const RETURN_TONE: Record<ReturnStatus, "amber" | "blue" | "red" | "green"> = { Requested: "amber", Approved: "blue", Rejected: "red", Refunded: "green" };
 export function ReturnsSection() {
-  const returns = useShop((s) => s.returns);
-  const orders = useShop((s) => s.orders);
-  const setStatus = useShop((s) => s.setReturnStatus);
+  const returns = useData((s) => s.returns);
+  const orders = useData((s) => s.orders);
+  const setStatus = useData((s) => s.setReturnStatus);
   const toast = useUI((s) => s.toast);
   if (!returns.length) return <Empty>No return requests. Customers can request a return from their account once an order is delivered.</Empty>;
   return (
@@ -129,7 +129,7 @@ export function ReturnsSection() {
                 buttonClassName={clsx("!rounded-full font-semibold", { Requested: "!border-gold", Approved: "!border-[#1F4E79] text-[#1F4E79]", Rejected: "!border-[#B23A3A] text-[#7A2E2E]", Refunded: "!border-[#2F6B3A] text-[#2F6B3A]" }[r.status])}
                 value={r.status}
                 options={Object.keys(RETURN_TONE)}
-                onChange={(v) => { setStatus(r.id, v as ReturnStatus); toast(`${r.id} marked ${v}`); }}
+                onChange={(v) => setStatus(r.id, v as ReturnStatus).then((ok) => ok && toast(`${r.id} marked ${v}`))}
               />
             </td>
           </tr>
@@ -141,8 +141,8 @@ export function ReturnsSection() {
 
 /* ================= Contents ================= */
 export function ContentsSection() {
-  const content = useShop((s) => s.content);
-  const setContent = useShop((s) => s.setContent);
+  const content = useData((s) => s.content);
+  const setContent = useData((s) => s.setContent);
   const toast = useUI((s) => s.toast);
   const [msgs, setMsgs] = useState<string[]>(content.announcements);
   const [title, setTitle] = useState(content.heroTitle);
@@ -153,9 +153,8 @@ export function ContentsSection() {
     const clean = msgs.map((m) => m.trim()).filter(Boolean);
     if (!clean.length) return toast("Add at least one announcement message.", { tone: "error" });
     if (!title.trim()) return toast("The home page heading can\x27t be empty.", { tone: "error" });
-    setContent({ announcements: clean, heroTitle: title.trim(), heroSubtitle: sub.trim() });
     setMsgs(clean);
-    toast("Site content saved");
+    setContent({ announcements: clean, heroTitle: title.trim(), heroSubtitle: sub.trim() }).then((ok) => ok && toast("Site content saved"));
   };
   const reset = () => { setMsgs(DEFAULT_CONTENT.announcements); setTitle(DEFAULT_CONTENT.heroTitle); setSub(DEFAULT_CONTENT.heroSubtitle); };
 
@@ -191,7 +190,7 @@ export function ContentsSection() {
 /* ================= Inventory ================= */
 export function InventorySection() {
   const catalog = useCatalog();
-  const patch = useShop((s) => s.patchBook);
+  const patch = useData((s) => s.patchBook);
   const [filter, setFilter] = useState<"all" | "low" | "out" | "preorder">("all");
   const physical = catalog.filter((b) => b.format !== "eBook");
   const groups = {
@@ -250,13 +249,13 @@ export function InventorySection() {
 
 /* ================= Shipping ================= */
 export function ShippingSection() {
-  const saved = useShop((s) => s.shipping);
-  const setShipping = useShop((s) => s.setShipping);
+  const saved = useData((s) => s.shipping);
+  const setShipping = useData((s) => s.setShipping);
   const toast = useUI((s) => s.toast);
   const [r, setR] = useState<ShippingRates>(saved);
   const f = (k: keyof ShippingRates) => (n: number) => setR({ ...r, [k]: n });
   return (
-    <form onSubmit={(e) => { e.preventDefault(); setShipping(r); toast("Shipping rates saved"); }} className="space-y-5">
+    <form onSubmit={(e) => { e.preventDefault(); setShipping(r).then((ok) => ok && toast("Shipping rates saved")); }} className="space-y-5">
       {[
         { t: "India", rows: [["inStd", "Standard (₹)"], ["inExp", "Express (₹)"], ["freeThreshold", "Free standard shipping over (₹)"]] },
         { t: "United Kingdom", rows: [["ukStd", "Standard (₹)"], ["ukExp", "Express (₹)"]] },
@@ -280,12 +279,12 @@ export function ShippingSection() {
 
 /* ================= Customers ================= */
 export function CustomersSection() {
-  const users = useShop((s) => s.users);
-  const orders = useShop((s) => s.orders);
+  const customers = useData((s) => s.customers);
+  const orders = useData((s) => s.orders);
   const [q, setQ] = useState("");
   const rows = useMemo(() => {
     const m = new Map<string, { name: string; email: string; registered: boolean; orders: number; spent: number; last?: string }>();
-    for (const u of users) if (u.role === "customer") m.set(u.email, { name: u.name, email: u.email, registered: true, orders: 0, spent: 0 });
+    for (const u of customers) m.set(u.email, { name: u.name, email: u.email, registered: true, orders: 0, spent: 0 });
     for (const o of orders) {
       const k = o.email.toLowerCase();
       const row = m.get(k) ?? { name: o.address.name, email: k, registered: false, orders: 0, spent: 0 };
@@ -294,7 +293,7 @@ export function CustomersSection() {
       m.set(k, row);
     }
     return [...m.values()].sort((a, b) => b.spent - a.spent);
-  }, [users, orders]);
+  }, [customers, orders]);
   const list = rows.filter((r) => !q || `${r.name} ${r.email}`.toLowerCase().includes(q.toLowerCase()));
   if (!rows.length) return <Empty>No customers yet. They appear here when people sign up or place an order.</Empty>;
   return (
@@ -323,15 +322,15 @@ export function CustomersSection() {
 /* ================= Coupons ================= */
 const EMPTY_COUPON: Coupon = { code: "", label: "", type: "pct", value: 10, active: true };
 export function CouponsSection() {
-  const coupons = useShop((s) => s.coupons);
-  const save = useShop((s) => s.saveCoupon);
-  const del = useShop((s) => s.deleteCoupon);
+  const coupons = useData((s) => s.adminCoupons);
+  const save = useData((s) => s.saveCoupon);
+  const del = useData((s) => s.deleteCoupon);
   const toast = useUI((s) => s.toast);
   const [edit, setEdit] = useState<{ c: Coupon; original?: string } | null>(null);
   const [err, setErr] = useState("");
   const describe = (c: Coupon) => (c.type === "pct" ? `${c.value}% off` : c.type === "flat" ? `${formatPrice(c.value)} off` : "Free shipping");
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!edit) return;
     const code = edit.c.code.trim().toUpperCase();
@@ -339,7 +338,8 @@ export function CouponsSection() {
     if (code !== edit.original && coupons.some((c) => c.code === code)) return setErr("That code already exists.");
     if (edit.c.type === "pct" && (edit.c.value <= 0 || edit.c.value > 90)) return setErr("Percentage must be between 1 and 90.");
     if (edit.c.type === "flat" && edit.c.value <= 0) return setErr("Enter an amount above 0.");
-    save({ ...edit.c, code, label: edit.c.label.trim() || describe(edit.c) }, edit.original);
+    const error = await save({ ...edit.c, code, label: edit.c.label.trim() || describe(edit.c) }, edit.original);
+    if (error) return setErr(error);
     toast(`Coupon ${code} saved`);
     setEdit(null);
   };
@@ -355,14 +355,14 @@ export function CouponsSection() {
               <td className="p-3">{describe(c)}</td>
               <td className="p-3 text-muted">{c.label}</td>
               <td className="p-3">
-                <button onClick={() => save({ ...c, active: !c.active }, c.code)} className="flex items-center gap-2" aria-label={`${c.active ? "Disable" : "Enable"} ${c.code}`}>
+                <button onClick={() => save({ ...c, active: !c.active }, c.code).then((e) => e && toast(e, { tone: "error" }))} className="flex items-center gap-2" aria-label={`${c.active ? "Disable" : "Enable"} ${c.code}`}>
                   <span className={clsx("relative h-5 w-9 rounded-full transition", c.active ? "bg-[#2F6B3A]" : "bg-ink/20")}><span className={clsx("absolute top-0.5 h-4 w-4 rounded-full bg-white transition", c.active ? "left-[18px]" : "left-0.5")} /></span>
                   <span className="text-xs">{c.active ? "Active" : "Off"}</span>
                 </button>
               </td>
               <td className="whitespace-nowrap p-3 text-right">
                 <button onClick={() => { setErr(""); setEdit({ c, original: c.code }); }} className="icon-btn h-8 w-8 hover:bg-gold/30" aria-label={`Edit ${c.code}`}><Pen size={16} /></button>
-                <button onClick={() => { if (confirm(`Delete coupon ${c.code}?`)) { del(c.code); toast("Coupon deleted", { tone: "info" }); } }} className="icon-btn h-8 w-8 text-[#7A2E2E]" aria-label={`Delete ${c.code}`}><Trash size={16} /></button>
+                <button onClick={async () => { if (confirm(`Delete coupon ${c.code}?`) && (await del(c.code))) toast("Coupon deleted", { tone: "info" }); }} className="icon-btn h-8 w-8 text-[#7A2E2E]" aria-label={`Delete ${c.code}`}><Trash size={16} /></button>
               </td>
             </tr>
           ))}
@@ -393,14 +393,15 @@ export function CouponsSection() {
 
 /* ================= Reviews ================= */
 export function ReviewsSection() {
-  const reviews = useShop((s) => s.reviews);
-  const del = useShop((s) => s.deleteReview);
+  const reviews = useData((s) => s.reviews);
+  const catalog = useCatalog();
+  const del = useData((s) => s.deleteReview);
   const toast = useUI((s) => s.toast);
   if (!reviews.length) return <Empty>No customer reviews yet. Reviews written on book pages appear here.</Empty>;
   return (
     <ul className="space-y-3">
       {reviews.map((r) => {
-        const b = getBookById(r.bookId);
+        const b = getBookById(catalog, r.bookId);
         return (
           <li key={r.id} className="flex gap-4 rounded-2xl border border-ink/10 p-4">
             {b && <span className="relative h-16 w-11 shrink-0 overflow-hidden rounded"><Image src={b.cover} alt="" fill sizes="44px" className="object-cover" /></span>}
@@ -411,7 +412,7 @@ export function ReviewsSection() {
               {b && <Link href={`/book/${b.slug}`} className="text-xs text-muted hover:underline">on {b.titleEn ?? b.title}</Link>}
               <p className="mt-1 text-sm text-ink/85">{r.text}</p>
             </div>
-            <button onClick={() => { if (confirm("Delete this review?")) { del(r.id); toast("Review deleted", { tone: "info" }); } }} className="icon-btn h-8 w-8 shrink-0 text-[#7A2E2E]" aria-label={`Delete review by ${r.name}`}><Trash size={16} /></button>
+            <button onClick={async () => { if (confirm("Delete this review?") && (await del(r.id))) toast("Review deleted", { tone: "info" }); }} className="icon-btn h-8 w-8 shrink-0 text-[#7A2E2E]" aria-label={`Delete review by ${r.name}`}><Trash size={16} /></button>
           </li>
         );
       })}
@@ -435,7 +436,7 @@ function Bars({ rows, money }: { rows: [string, number][]; money?: boolean }) {
   );
 }
 export function ReportsSection() {
-  const orders = useShop((s) => s.orders);
+  const orders = useData((s) => s.orders);
   const catalog = useCatalog();
   const cats = useCategories();
   const live = orders.filter((o) => o.status !== "Cancelled");
@@ -472,9 +473,9 @@ export function ReportsSection() {
 
 /* ================= Enquiries ================= */
 export function EnquiriesSection() {
-  const list = useShop((s) => s.enquiries);
-  const setStatus = useShop((s) => s.setEnquiryStatus);
-  const del = useShop((s) => s.deleteEnquiry);
+  const list = useData((s) => s.enquiries);
+  const setStatus = useData((s) => s.setEnquiryStatus);
+  const del = useData((s) => s.deleteEnquiry);
   const toast = useUI((s) => s.toast);
   const [open, setOpen] = useState<string | null>(null);
   if (!list.length) return <Empty>No enquiries yet. Messages sent from the Contact page appear here.</Empty>;
@@ -501,7 +502,7 @@ export function EnquiriesSection() {
               <div className="mt-3 flex flex-wrap gap-2">
                 <a href={`mailto:${e.email}?subject=${encodeURIComponent(`Re: ${e.topic}`)}`} onClick={() => setStatus(e.id, "Replied")} className="btn-gold btn-sm">Reply by email</a>
                 {e.status !== "Replied" && <button onClick={() => setStatus(e.id, "Replied")} className="btn-ghost btn-sm ring-1 ring-ink/10">Mark replied</button>}
-                <button onClick={() => { if (confirm("Delete this enquiry?")) { del(e.id); toast("Enquiry deleted", { tone: "info" }); } }} className="btn-ghost btn-sm text-[#7A2E2E]"><Trash size={14} /> Delete</button>
+                <button onClick={async () => { if (confirm("Delete this enquiry?") && (await del(e.id))) toast("Enquiry deleted", { tone: "info" }); }} className="btn-ghost btn-sm text-[#7A2E2E]"><Trash size={14} /> Delete</button>
               </div>
             </div>
           )}
@@ -513,9 +514,8 @@ export function EnquiriesSection() {
 
 /* ================= Settings ================= */
 export function SettingsSection() {
-  const user = useShop((s) => s.user)!;
-  const update = useShop((s) => s.updateAccount);
-  const reset = useShop((s) => s.resetDemoData);
+  const user = useData((s) => s.user)!;
+  const update = useData((s) => s.updateAccount);
   const toast = useUI((s) => s.toast);
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
@@ -523,13 +523,13 @@ export function SettingsSection() {
   const [pw2, setPw2] = useState("");
   const [err, setErr] = useState("");
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim().length < 2) return setErr("Enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setErr("Enter a valid email.");
-    if (pw && pw.length < 6) return setErr("New password must be at least 6 characters.");
+    if (pw && pw.length < 8) return setErr("New password must be at least 8 characters.");
     if (pw !== pw2) return setErr("The two passwords don\x27t match.");
-    const res = update(user.email, { name: name.trim(), email, password: pw || undefined });
+    const res = await update({ name: name.trim(), email, password: pw || undefined });
     if (res) return setErr(res);
     setErr(""); setPw(""); setPw2("");
     toast("Admin account updated");
@@ -550,16 +550,6 @@ export function SettingsSection() {
         <div className="mt-5 flex justify-end"><button className="btn-gold px-8">Save account</button></div>
       </form>
 
-      <div className="rounded-2xl border border-[#B23A3A]/30 p-4 sm:p-5">
-        <p className="text-sm font-semibold text-[#7A2E2E]">Reset demo data</p>
-        <p className="mt-1 text-xs text-muted">Clears orders, returns, reviews, enquiries and every admin change (books, categories, coupons, shipping, content). Accounts are kept.</p>
-        <button
-          onClick={() => { if (confirm("Reset all demo data? This can\x27t be undone.")) { reset(); toast("Demo data reset", { tone: "info" }); } }}
-          className="btn mt-4 border border-[#B23A3A] text-[#7A2E2E] hover:bg-[#F8E1E1]"
-        >
-          Reset everything
-        </button>
-      </div>
     </div>
   );
 }

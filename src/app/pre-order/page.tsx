@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { books } from "@/lib/books";
+import { getSnapshot } from "@/lib/server/data";
 import { PageHero } from "@/components/ui";
 import BookCover from "@/components/BookCover";
 import Countdown from "@/components/home/Countdown";
@@ -10,8 +10,9 @@ import { Gift, Pen, Truck } from "@/components/Icons";
 
 export const metadata: Metadata = { title: "Pre-Order", description: "Pre-order classics from their next print run at Tales by Anju, shipped the day new stock arrives." };
 
-export default function PreOrderPage() {
-  const list = books.filter((b) => b.status === "preorder").sort((a, b) => a.releaseDate!.localeCompare(b.releaseDate!));
+export default async function PreOrderPage() {
+  const { books } = await getSnapshot();
+  const list = books.filter((b) => b.status === "preorder").sort((a, b) => (a.releaseDate ?? "").localeCompare(b.releaseDate ?? ""));
   return (
     <>
       <PageHero title="Pre-Order" eyebrow="Coming soon to our shelves" crumbs={[{ label: "Pre-Order" }]}>

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import clsx from "clsx";
 import type { Book } from "@/lib/types";
-import { useCatalog, useCategories, useShop, useUI } from "@/lib/store";
+import { useCatalog, useCategories, useShop, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import Select from "../Select";
 import { resizeImage } from "@/lib/image";
@@ -29,7 +29,7 @@ function Section({ n, title, children }: { n: number; title: string; children: R
 }
 
 export default function AddBookForm() {
-  const addBook = useShop((s) => s.addBook);
+  const addBook = useData((s) => s.addBook);
   const catalog = useCatalog();
   const toast = useUI((s) => s.toast);
   const [f, setF] = useState<F>(EMPTY);
@@ -55,7 +55,8 @@ export default function AddBookForm() {
     }
   };
 
-  const submit = (e: React.FormEvent) => {
+  const [saving, setSaving] = useState(false);
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const er: typeof errors = {};
     if (!f.title.trim()) er.title = "Title is required.";
@@ -82,9 +83,12 @@ export default function AddBookForm() {
       publishedAt: new Date().toISOString().slice(0, 10), releaseDate: null, sold: 0,
       cover: cover?.url ?? catalog[0].cover, backCover: cover?.url ?? catalog[0].backCover, coverRatio: cover?.ratio,
     };
-    addBook(book);
-    toast(`Added “${book.titleEn ?? book.title}”`, { action: { label: "View", href: `/book/${slug}` } });
-    setAdded({ slug, title: book.titleEn ?? book.title });
+    setSaving(true);
+    const saved = await addBook(book);
+    setSaving(false);
+    if (!saved) return;
+    toast(`Added “${saved.titleEn ?? saved.title}”`, { action: { label: "View", href: `/book/${saved.slug}` } });
+    setAdded({ slug: saved.slug, title: saved.titleEn ?? saved.title });
     setF(EMPTY);
     setCover(null);
   };
@@ -142,7 +146,7 @@ export default function AddBookForm() {
 
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <button type="button" onClick={() => { setF(EMPTY); setCover(null); setErrors({}); }} className="btn-ghost ring-1 ring-ink/10">Clear form</button>
-          <button className="btn-gold px-8"><Plus size={16} /> Add book</button>
+          <button disabled={saving} className="btn-gold px-8 disabled:opacity-60"><Plus size={16} /> {saving ? "Saving…" : "Add book"}</button>
         </div>
       </div>
 

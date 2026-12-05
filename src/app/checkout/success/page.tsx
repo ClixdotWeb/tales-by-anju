@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { useShop, useHydrated } from "@/lib/store";
+import { useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
+import type { Order } from "@/lib/types";
 import { Check, Mail } from "@/components/Icons";
 
 function Success() {
   const id = useSearchParams().get("id");
-  const hydrated = useHydrated((s) => s.hydrated);
-  const order = useShop((s) => s.orders.find((o) => o.id === id));
-  if (!hydrated) return <div className="skeleton mx-auto h-80 max-w-2xl" />;
+  const fetchOrder = useData((s) => s.fetchOrder);
+  const [order, setOrder] = useState<Order | null | undefined>(undefined);
+  useEffect(() => { if (id) fetchOrder(id).then(setOrder); else setOrder(null); }, [id, fetchOrder]);
+  if (order === undefined) return <div className="skeleton mx-auto h-80 max-w-2xl" />;
   if (!order)
     return (
       <div className="text-center">

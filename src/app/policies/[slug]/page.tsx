@@ -37,11 +37,8 @@ const CONTENT: Record<string, { h: string; p?: string[]; ul?: string[] }[]> = {
   ],
 };
 
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  return policies.map((p) => ({ slug: p.slug }));
-}
+// Rendered per request like every page, so the header, cart and search get live data.
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;

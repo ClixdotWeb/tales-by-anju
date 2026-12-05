@@ -9,7 +9,7 @@ import ShopView from "./ShopView";
 
 /**
  * Category page body. Built-in categories get their data from the server (seed); admin edits and
- * categories added in the admin (stored in this browser) are read on the client.
+ * admin edits made since the page loaded are read from the data store.
  */
 export default function CategoryBody({ slug, seed }: { slug: string; seed?: Category }) {
   const live = useCategory(slug);

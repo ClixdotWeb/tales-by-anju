@@ -1,0 +1,481 @@
+"use server";
+
+/**
+ * Every change to shop data goes through these server actions.
+ * Admin actions check the session on the server, so the browser can't skip the login.
+ */
+import crypto from "node:crypto";
+import { cookies } from "next/headers";
+import { revalidateTag } from "next/cache";
+import { and, eq, inArray, ne } from "drizzle-orm";
+import { db } from "./server/db";
+import * as t from "./server/schema";
+import { UserError, createSession, destroySession, getCurrentUser, rateLimit, requireAdmin, requireUser } from "./server/auth";
+import { hashPassword, verifyPassword } from "./server/password";
+import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, type AdminState } from "./server/data";
+import { storeImage } from "./server/uploads";
+import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
+import {
+  DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, couponDiscount, shippingMethods, stockStatus,
+  type Coupon, type Enquiry, type EnquiryStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
+} from "./shop";
+
+export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
+
+async function act<T>(fn: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    console.error("[action]", e);
+    return { ok: false, error: "Something went wrong. Please try again." };
+  }
+}
+
+/* ---------- input helpers ---------- */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function str(v: unknown, field: string, { min = 0, max = 500 } = {}) {
+  const s = typeof v === "string" ? v.trim() : "";
+  if (s.length < min) throw new UserError(min <= 1 ? `${field} is required.` : `${field} must be at least ${min} characters.`);
+  if (s.length > max) throw new UserError(`${field} is too long (max ${max} characters).`);
+  return s;
+}
+const email = (v: unknown) => {
+  const e = str(v, "Email", { min: 3, max: 200 }).toLowerCase();
+  if (!EMAIL.test(e)) throw new UserError("Please enter a valid email.");
+  return e;
+};
+const int = (v: unknown, field: string, min = 0, max = 10_000_000) => {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < min || n > max) throw new UserError(`${field} must be a number from ${min} to ${max}.`);
+  return n;
+};
+const newId = (prefix: string) => prefix + Date.now().toString(36).toUpperCase().slice(-6) + crypto.randomInt(10, 99);
+const refresh = () => revalidateTag(STORE_TAG);
+
+/* ================= Accounts ================= */
+export async function login(input: { email: string; password: string }) {
+  return act<User>(async () => {
+    const e = email(input.email);
+    await rateLimit(`login:${e}`);
+    const [u] = await db().select().from(t.users).where(eq(t.users.email, e)).limit(1);
+    if (!u || !(await verifyPassword(String(input.password ?? ""), u.passwordHash))) throw new UserError("Email or password is incorrect.");
+    await createSession(u.id);
+    return { name: u.name, email: u.email, role: u.role };
+  });
+}
+
+export async function register(input: { name: string; email: string; password: string }) {
+  return act<User>(async () => {
+    const name = str(input.name, "Name", { min: 2, max: 80 });
+    const e = email(input.email);
+    const password = str(input.password, "Password", { min: 8, max: 200 });
+    await rateLimit("register", 10, 60 * 60_000);
+    const exists = await db().select({ id: t.users.id }).from(t.users).where(eq(t.users.email, e)).limit(1);
+    if (exists.length) throw new UserError("An account with this email already exists. Try logging in.");
+    const [u] = await db().insert(t.users).values({ name, email: e, passwordHash: await hashPassword(password), role: "customer" }).returning();
+    await createSession(u.id);
+    return { name: u.name, email: u.email, role: u.role };
+  });
+}
+
+export async function logout() {
+  return act(async () => {
+    await destroySession();
+    return null;
+  });
+}
+
+export async function updateAccount(input: { name?: string; email?: string; password?: string; currentPassword?: string }) {
+  return act<User>(async () => {
+    const me = await requireUser();
+    const patch: Partial<typeof t.users.$inferInsert> = {};
+    if (input.name !== undefined) patch.name = str(input.name, "Name", { min: 2, max: 80 });
+    if (input.email !== undefined && input.email.trim().toLowerCase() !== me.email) {
+      const e = email(input.email);
+      const taken = await db().select({ id: t.users.id }).from(t.users).where(and(eq(t.users.email, e), ne(t.users.id, me.id))).limit(1);
+      if (taken.length) throw new UserError("Another account already uses that email.");
+      patch.email = e;
+    }
+    if (input.password) {
+      patch.passwordHash = await hashPassword(str(input.password, "New password", { min: 8, max: 200 }));
+      // Log out every other device when the password changes.
+      await db().delete(t.sessions).where(eq(t.sessions.userId, me.id));
+      await createSession(me.id);
+    }
+    const [u] = await db().update(t.users).set(patch).where(eq(t.users.id, me.id)).returning();
+    return { name: u.name, email: u.email, role: u.role };
+  });
+}
+
+/* ================= Loading private data ================= */
+export async function loadAdmin() {
+  return act<AdminState>(async () => {
+    await requireAdmin();
+    return loadAdminState();
+  });
+}
+
+export async function loadMine() {
+  return act(async () => {
+    const me = await requireUser();
+    return loadCustomerState(me.email);
+  });
+}
+
+/** An order can be viewed by its customer, the admin, or the browser that just placed it. */
+export async function getOrder(id: string) {
+  return act<Order | null>(async () => {
+    const [row] = await db().select().from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
+    if (!row) return null;
+    const me = await getCurrentUser();
+    const justPlaced = (await cookies()).get("tba_last_order")?.value === row.id;
+    if (!justPlaced && me?.role !== "admin" && me?.email !== row.email) return null;
+    return { ...row.data, status: row.status };
+  });
+}
+
+/* ================= Checkout ================= */
+export type PlaceOrderInput = {
+  email: string;
+  items: { id: string; qty: number }[];
+  coupon: string | null;
+  country: string;
+  shipMethod: string;
+  paymentMethod: string;
+  address: Omit<Address, "id">;
+  notes?: string;
+};
+
+/** Creates the order with prices, discounts, shipping and stock all checked against the database. */
+export async function placeOrder(input: PlaceOrderInput) {
+  return act<Order>(async () => {
+    const e = email(input.email);
+    await rateLimit(`order:${e}`, 20, 60 * 60_000);
+    const want = new Map<string, number>();
+    for (const it of Array.isArray(input.items) ? input.items : []) want.set(String(it.id), (want.get(String(it.id)) ?? 0) + int(it.qty, "Quantity", 1, 99));
+    if (!want.size) throw new UserError("Your cart is empty.");
+
+    const a = input.address ?? ({} as PlaceOrderInput["address"]);
+    const address = {
+      name: str(a.name, "Name", { min: 2, max: 100 }), phone: str(a.phone, "Phone", { min: 8, max: 20 }),
+      line1: str(a.line1, "Address", { max: 200 }), line2: str(a.line2, "Address line 2", { max: 200 }),
+      city: str(a.city, "City", { max: 100 }), state: str(a.state, "State", { max: 100 }),
+      postcode: str(a.postcode, "Postcode", { max: 20 }), country: str(a.country, "Country", { min: 2, max: 60 }),
+    };
+    const [coupons, rates] = await Promise.all([
+      getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
+      getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
+    ]);
+
+    const order = await db().transaction(async (tx) => {
+      const rows = await tx.select().from(t.books).where(and(eq(t.books.deleted, false), inArray(t.books.id, [...want.keys()]))).for("update");
+      const lines = [...want].map(([id, qty]) => {
+        const row = rows.find((r) => r.id === id);
+        if (!row) throw new UserError("A book in your cart is no longer available. Please review your cart.");
+        const b = row.data;
+        const tracked = b.status !== "preorder" && b.format !== "eBook";
+        if (b.status === "out_of_stock" || (tracked && b.stock < qty))
+          throw new UserError(b.stock > 0 && tracked ? `Only ${b.stock} left of “${b.titleEn ?? b.title}”.` : `“${b.titleEn ?? b.title}” is sold out.`);
+        return { book: b, qty, tracked };
+      });
+      if (lines.some((l) => l.book.format !== "eBook") && address.line1.length < 4) throw new UserError("Please enter your street address.");
+
+      const subtotal = lines.reduce((s, l) => s + l.book.price * l.qty, 0);
+      const coupon = input.coupon ? coupons.find((c) => c.code === String(input.coupon).toUpperCase() && c.active) : undefined;
+      const discount = couponDiscount(coupon, subtotal);
+      const allDigital = lines.every((l) => l.book.format === "eBook");
+      const methods = shippingMethods(address.country, subtotal - discount, rates);
+      const method = methods.find((m) => m.id === input.shipMethod) ?? methods[0];
+      const shipping = allDigital || coupon?.type === "ship" ? 0 : method.price;
+
+      const o: Order = {
+        id: newId("TBA-"),
+        createdAt: new Date().toISOString(),
+        email: e,
+        items: lines.map((l) => ({ id: l.book.id, title: l.book.titleEn ?? l.book.title, qty: l.qty, price: l.book.price })),
+        subtotal, discount, shipping,
+        total: Math.max(0, subtotal - discount + shipping),
+        currency: "INR",
+        paymentMethod: str(input.paymentMethod, "Payment method", { min: 2, max: 80 }),
+        shippingMethod: allDigital ? "Digital delivery" : `${method.label} (${method.eta})`,
+        address,
+        status: "Placed",
+        notes: str(input.notes, "Note", { max: 1000 }) || undefined,
+      };
+      await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o });
+      for (const l of lines) {
+        const stock = l.tracked ? l.book.stock - l.qty : l.book.stock;
+        const data: Book = { ...l.book, stock, status: l.tracked ? stockStatus(l.book, stock) : l.book.status, sold: l.book.sold + l.qty };
+        await tx.update(t.books).set({ data, updatedAt: new Date() }).where(eq(t.books.id, l.book.id));
+      }
+      return o;
+    });
+
+    (await cookies()).set("tba_last_order", order.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 86_400 });
+    refresh();
+    return order;
+  });
+}
+
+/* ================= Customer submissions ================= */
+export async function addReview(input: { bookId: string; name: string; rating: number; text: string }) {
+  return act<Review>(async () => {
+    await rateLimit("review", 10, 60 * 60_000);
+    const bookId = str(input.bookId, "Book", { min: 1, max: 60 });
+    const [b] = await db().select({ id: t.books.id }).from(t.books).where(eq(t.books.id, bookId)).limit(1);
+    if (!b) throw new UserError("That book no longer exists.");
+    const me = await getCurrentUser();
+    const r: Review = {
+      id: crypto.randomUUID(), bookId,
+      name: str(input.name, "Name", { max: 60 }) || me?.name || "Reader",
+      rating: int(input.rating, "Rating", 1, 5),
+      text: str(input.text, "Review", { min: 10, max: 2000 }),
+      date: new Date().toISOString(),
+    };
+    await db().insert(t.reviews).values({ id: r.id, bookId, data: r });
+    refresh();
+    return r;
+  });
+}
+
+export async function addEnquiry(input: { name: string; email: string; topic: string; message: string }) {
+  return act(async () => {
+    await rateLimit("enquiry", 5, 60 * 60_000);
+    const en: Enquiry = {
+      id: crypto.randomUUID(), name: str(input.name, "Name", { min: 2, max: 100 }), email: email(input.email),
+      topic: str(input.topic, "Topic", { min: 1, max: 80 }), message: str(input.message, "Message", { min: 5, max: 5000 }),
+      status: "New", createdAt: new Date().toISOString(),
+    };
+    await db().insert(t.enquiries).values({ id: en.id, status: en.status, data: en });
+    return null;
+  });
+}
+
+export async function requestReturn(input: { orderId: string; reason: string }) {
+  return act<ReturnRequest>(async () => {
+    const me = await requireUser();
+    const [o] = await db().select().from(t.orders).where(eq(t.orders.id, String(input.orderId))).limit(1);
+    if (!o || o.email !== me.email) throw new UserError("We couldn't find that order on your account.");
+    if (o.status !== "Delivered") throw new UserError("Returns can be requested once the order is delivered.");
+    const dup = await db().select({ id: t.returns.id }).from(t.returns).where(eq(t.returns.orderId, o.id)).limit(1);
+    if (dup.length) throw new UserError("A return has already been requested for this order.");
+    const r: ReturnRequest = { id: newId("RET-"), orderId: o.id, email: o.email, reason: str(input.reason, "Reason", { min: 5, max: 1000 }), status: "Requested", createdAt: new Date().toISOString() };
+    await db().insert(t.returns).values({ id: r.id, orderId: r.orderId, email: r.email, status: r.status, data: r });
+    return r;
+  });
+}
+
+/* ================= Admin: books ================= */
+const BOOK_TEXT = ["title", "titleEn", "author", "authorSlug", "category", "description", "descriptionMl", "publisher", "publishedAt", "releaseDate", "isbn"] as const;
+const BOOK_NUM = ["price", "compareAt", "rating", "reviewCount", "stock", "pages", "sold", "coverRatio"] as const;
+
+async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
+  const out: Partial<Book> = {};
+  for (const k of BOOK_TEXT) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : String(p[k]).slice(0, k.startsWith("description") ? 10_000 : 300);
+  for (const k of BOOK_NUM) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : Math.max(0, Number(p[k]) || 0);
+  if (p.language && ["Malayalam", "English", "Hindi"].includes(p.language)) out.language = p.language;
+  if (p.format && ["Paperback", "Hardcover", "eBook"].includes(p.format)) out.format = p.format;
+  if (p.status && ["in_stock", "preorder", "out_of_stock"].includes(p.status)) out.status = p.status;
+  if (typeof p.isNew === "boolean") out.isNew = p.isNew;
+  if (typeof p.signed === "boolean") out.signed = p.signed;
+  if (Array.isArray(p.tags)) out.tags = p.tags.map(String).slice(0, 20);
+  if ("cover" in p) out.cover = (await storeImage(p.cover)) ?? undefined;
+  if ("backCover" in p) out.backCover = (await storeImage(p.backCover)) ?? undefined;
+  return out;
+}
+
+export async function patchBook(id: string, patch: Partial<Book> & { deleted?: boolean }) {
+  return act<Book>(async () => {
+    await requireAdmin();
+    const [row] = await db().select().from(t.books).where(eq(t.books.id, id)).limit(1);
+    if (!row) throw new UserError("That book no longer exists.");
+    const clean = await cleanBookPatch(patch);
+    const data = { ...row.data, ...clean } as Book;
+    if (clean.stock !== undefined && clean.status === undefined) data.status = stockStatus(row.data, data.stock);
+    await db().update(t.books).set({ data, deleted: patch.deleted === true ? true : row.deleted, updatedAt: new Date() }).where(eq(t.books.id, id));
+    refresh();
+    return data;
+  });
+}
+
+export async function addBook(book: Book) {
+  return act<Book>(async () => {
+    await requireAdmin();
+    const clean = await cleanBookPatch(book);
+    if (!clean.title || !clean.author || !clean.price) throw new UserError("Title, author and price are required.");
+    let slug = String(book.slug || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 80) || `book-${Date.now()}`;
+    const taken = await db().select({ id: t.books.id }).from(t.books).where(eq(t.books.slug, slug)).limit(1);
+    if (taken.length) slug += `-${Date.now().toString(36)}`;
+    const data = { ...book, ...clean, id: `n${Date.now().toString(36)}${crypto.randomInt(10, 99)}`, slug } as Book;
+    await db().insert(t.books).values({ id: data.id, slug, data, position: 100_000 });
+    refresh();
+    return data;
+  });
+}
+
+/* ================= Admin: categories ================= */
+async function cleanCategory(c: Partial<Category>): Promise<Partial<Category>> {
+  const out: Partial<Category> = {};
+  if ("name" in c) out.name = str(c.name, "Name", { min: 1, max: 60 });
+  if ("nameMl" in c) out.nameMl = str(c.nameMl, "Malayalam name", { max: 60 });
+  if ("blurb" in c) out.blurb = str(c.blurb, "Description", { max: 300 });
+  if ("image" in c) out.image = (await storeImage(c.image)) ?? undefined;
+  return out;
+}
+
+export async function addCategory(c: Category) {
+  return act<Category>(async () => {
+    await requireAdmin();
+    const slug = String(c.slug || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 60);
+    if (!slug) throw new UserError("Name is required.");
+    const exists = await db().select({ s: t.categories.slug }).from(t.categories).where(eq(t.categories.slug, slug)).limit(1);
+    if (exists.length) throw new UserError("A category with this name already exists.");
+    const data = { slug, nameMl: "", blurb: "", ...(await cleanCategory(c)), custom: true } as Category;
+    await db().insert(t.categories).values({ slug, data, position: 1000 });
+    refresh();
+    return data;
+  });
+}
+
+export async function updateCategory(slug: string, patch: Partial<Category>) {
+  return act<Category>(async () => {
+    await requireAdmin();
+    const [row] = await db().select().from(t.categories).where(eq(t.categories.slug, slug)).limit(1);
+    if (!row) throw new UserError("That category no longer exists.");
+    const data = { ...row.data, ...(await cleanCategory(patch)) };
+    await db().update(t.categories).set({ data }).where(eq(t.categories.slug, slug));
+    refresh();
+    return data;
+  });
+}
+
+export async function deleteCategory(slug: string) {
+  return act(async () => {
+    await requireAdmin();
+    const used = await db().select({ data: t.books.data }).from(t.books).where(eq(t.books.deleted, false));
+    if (used.some((b) => b.data.category === slug)) throw new UserError("Move this category's books to another category first.");
+    await db().delete(t.categories).where(eq(t.categories.slug, slug));
+    refresh();
+    return null;
+  });
+}
+
+/* ================= Admin: settings ================= */
+async function putSetting(key: "coupons" | "shipping" | "content", value: unknown) {
+  await db().insert(t.settings).values({ key, value }).onConflictDoUpdate({ target: t.settings.key, set: { value } });
+  refresh();
+}
+
+export async function saveCoupon(c: Coupon, originalCode?: string) {
+  return act<Coupon[]>(async () => {
+    await requireAdmin();
+    const code = String(c.code ?? "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{3,20}$/.test(code)) throw new UserError("Use 3–20 letters or numbers, no spaces.");
+    if (!["pct", "flat", "ship"].includes(c.type)) throw new UserError("Pick a coupon type.");
+    const value = c.type === "ship" ? 0 : int(c.value, c.type === "pct" ? "Percentage" : "Amount", 1, c.type === "pct" ? 90 : 100_000);
+    const list = await getSetting<Coupon[]>("coupons", DEFAULT_COUPONS);
+    if (code !== originalCode && list.some((x) => x.code === code)) throw new UserError("That code already exists.");
+    const next = [...list.filter((x) => x.code !== (originalCode ?? code)), { code, label: str(c.label, "Label", { max: 120 }), type: c.type, value, active: !!c.active }]
+      .sort((a, b) => a.code.localeCompare(b.code));
+    await putSetting("coupons", next);
+    return next;
+  });
+}
+
+export async function deleteCoupon(code: string) {
+  return act<Coupon[]>(async () => {
+    await requireAdmin();
+    const next = (await getSetting<Coupon[]>("coupons", DEFAULT_COUPONS)).filter((c) => c.code !== code);
+    await putSetting("coupons", next);
+    return next;
+  });
+}
+
+export async function setShipping(r: ShippingRates) {
+  return act<ShippingRates>(async () => {
+    await requireAdmin();
+    const clean = Object.fromEntries(Object.keys(DEFAULT_SHIPPING).map((k) => [k, int(r[k as keyof ShippingRates], "Rate", 0, 1_000_000)])) as ShippingRates;
+    await putSetting("shipping", clean);
+    return clean;
+  });
+}
+
+export async function setContent(c: SiteContent) {
+  return act<SiteContent>(async () => {
+    await requireAdmin();
+    const clean: SiteContent = {
+      announcements: (Array.isArray(c.announcements) ? c.announcements : []).map((m) => str(m, "Announcement", { max: 200 })).filter(Boolean).slice(0, 10),
+      heroTitle: str(c.heroTitle, "Heading", { min: 1, max: 200 }),
+      heroSubtitle: str(c.heroSubtitle, "Subtitle", { max: 400 }),
+    };
+    if (!clean.announcements.length) clean.announcements = DEFAULT_CONTENT.announcements;
+    await putSetting("content", clean);
+    return clean;
+  });
+}
+
+/* ================= Admin: orders, returns, enquiries, reviews ================= */
+const ORDER_STATUSES: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"];
+export async function setOrderStatus(id: string, status: OrderStatus) {
+  return act(async () => {
+    await requireAdmin();
+    if (!ORDER_STATUSES.includes(status)) throw new UserError("Unknown status.");
+    await db().transaction(async (tx) => {
+      const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update").limit(1);
+      if (!o) throw new UserError("That order no longer exists.");
+      // Cancelling puts the books back on the shelf; un-cancelling takes them off again.
+      const delta = status === "Cancelled" && o.status !== "Cancelled" ? 1 : o.status === "Cancelled" && status !== "Cancelled" ? -1 : 0;
+      if (delta) {
+        for (const it of o.data.items) {
+          const [b] = await tx.select().from(t.books).where(eq(t.books.id, it.id)).for("update").limit(1);
+          if (!b || b.data.status === "preorder" || b.data.format === "eBook") continue;
+          const stock = Math.max(0, b.data.stock + delta * it.qty);
+          await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock), sold: Math.max(0, b.data.sold - delta * it.qty) } }).where(eq(t.books.id, it.id));
+        }
+      }
+      await tx.update(t.orders).set({ status, data: { ...o.data, status } }).where(eq(t.orders.id, id));
+    });
+    refresh();
+    return null;
+  });
+}
+
+export async function setReturnStatus(id: string, status: ReturnStatus) {
+  return act(async () => {
+    await requireAdmin();
+    if (!["Requested", "Approved", "Rejected", "Refunded"].includes(status)) throw new UserError("Unknown status.");
+    const [r] = await db().select().from(t.returns).where(eq(t.returns.id, id)).limit(1);
+    if (!r) throw new UserError("That return no longer exists.");
+    await db().update(t.returns).set({ status, data: { ...r.data, status } }).where(eq(t.returns.id, id));
+    return null;
+  });
+}
+
+export async function setEnquiryStatus(id: string, status: EnquiryStatus) {
+  return act(async () => {
+    await requireAdmin();
+    if (!["New", "Read", "Replied"].includes(status)) throw new UserError("Unknown status.");
+    const [e] = await db().select().from(t.enquiries).where(eq(t.enquiries.id, id)).limit(1);
+    if (!e) throw new UserError("That enquiry no longer exists.");
+    await db().update(t.enquiries).set({ status, data: { ...e.data, status } }).where(eq(t.enquiries.id, id));
+    return null;
+  });
+}
+
+export async function deleteEnquiry(id: string) {
+  return act(async () => {
+    await requireAdmin();
+    await db().delete(t.enquiries).where(eq(t.enquiries.id, id));
+    return null;
+  });
+}
+
+export async function deleteReview(id: string) {
+  return act(async () => {
+    await requireAdmin();
+    await db().delete(t.reviews).where(eq(t.reviews.id, id));
+    refresh();
+    return null;
+  });
+}

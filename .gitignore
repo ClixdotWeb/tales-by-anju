@@ -6,3 +6,6 @@ out
 *.tsbuildinfo
 next-env.d.ts
 data/cover-cache
+
+# Admin-uploaded images (local runs)
+/uploads

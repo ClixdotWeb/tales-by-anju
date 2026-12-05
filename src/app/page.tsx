@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
-import { books, byCategory, byTag, categories, getBook } from "@/lib/books";
+import { byTag, getBook } from "@/lib/books";
+import { getSnapshot } from "@/lib/server/data";
 import Hero from "@/components/home/Hero";
 import { TopCategoriesRow } from "@/components/CategoryLists";
 import BookShelf from "@/components/home/BookShelf";
@@ -17,11 +18,14 @@ import { SectionHeading } from "@/components/ui";
 import { Instagram, Pen } from "@/components/Icons";
 import { site } from "@/lib/site";
 
-export default function HomePage() {
-  const recent = byTag("recent").sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 6);
-  const favourites = byTag("favourite").sort((a, b) => b.rating - a.rating).slice(0, 8);
+export default async function HomePage() {
+  const { books } = await getSnapshot();
+  const recent = byTag(books, "recent").sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 6);
+  const favourites = byTag(books, "favourite").sort((a, b) => b.rating - a.rating).slice(0, 8);
   const signed = books.filter((b) => b.signed);
-  const preorder = getBook("the-discovery-of-india")!;
+  const preorder =
+    getBook(books, "the-discovery-of-india") ??
+    books.filter((b) => b.status === "preorder" && b.releaseDate).sort((a, b) => a.releaseDate!.localeCompare(b.releaseDate!))[0];
 
   return (
     <>
@@ -63,6 +67,7 @@ export default function HomePage() {
       </section>
 
       {/* Pre-order spotlight */}
+      {preorder?.releaseDate && (
       <section className="container" aria-labelledby="pre-h">
         <Reveal className="relative overflow-hidden rounded-4xl bg-ink px-6 py-12 text-cream md:px-14 md:py-16">
           <div aria-hidden className="absolute -right-20 -top-20 h-80 w-80 rounded-full bg-gold/25 blur-3xl" />
@@ -84,6 +89,7 @@ export default function HomePage() {
           </div>
         </Reveal>
       </section>
+      )}
 
       {/* Signed copies */}
       <section className="section container" aria-labelledby="signed-h">

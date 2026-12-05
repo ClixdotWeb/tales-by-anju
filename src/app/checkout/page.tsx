@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { shippingMethods, useCartLines, useShop, useUI, useHydrated } from "@/lib/store";
+import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { Breadcrumbs, EmptyState } from "@/components/ui";
 import CouponBox from "@/components/cart/CouponBox";
@@ -44,13 +44,14 @@ function loadRazorpay() {
 export default function CheckoutPage() {
   const hydrated = useHydrated((s) => s.hydrated);
   const { lines, subtotal, discount, freeShip } = useCartLines();
-  const user = useShop((s) => s.user);
-  const shippingRates = useShop((s) => s.shipping);
+  const user = useData((s) => s.user);
+  const shippingRates = useData((s) => s.shipping);
   const addresses = useShop((s) => s.addresses);
   const saveAddress = useShop((s) => s.saveAddress);
-  const placeOrder = useShop((s) => s.placeOrder);
+  const placeOrder = useData((s) => s.placeOrder);
   const clearCart = useShop((s) => s.clearCart);
   const note = useShop((s) => s.orderNote);
+  const coupon = useShop((s) => s.coupon);
   const currency = useShop((s) => s.currency);
   const toast = useUI((s) => s.toast);
   const price = usePrice();
@@ -109,13 +110,22 @@ export default function CheckoutPage() {
   const finish = async (paymentMethod: string) => {
     const address = { name: f.name, phone: f.phone, line1: f.line1, line2: f.line2, city: f.city, state: f.state, postcode: f.postcode, country: f.country };
     if (f.save && user && !allDigital && !addresses.some((a) => a.line1 === f.line1 && a.postcode === f.postcode)) saveAddress(address);
-    const order: Order = placeOrder({
+    // The server re-checks prices, stock, coupon and shipping, and saves the order.
+    const res = await placeOrder({
       email: f.email,
-      items: lines.map((l) => ({ id: l.book.id, title: l.book.titleEn ?? l.book.title, qty: l.qty, price: l.book.price })),
-      subtotal, discount, shipping, total, currency: "INR",
-      paymentMethod, shippingMethod: allDigital ? "Digital delivery" : `${method.label} (${method.eta})`,
-      address, notes: note || undefined,
+      items: lines.map((l) => ({ id: l.book.id, qty: l.qty })),
+      coupon,
+      country: f.country,
+      shipMethod: method.id,
+      paymentMethod,
+      address,
+      notes: note || undefined,
     });
+    if (typeof res === "string") {
+      setBusy(false);
+      return toast(res, { tone: "error" });
+    }
+    const order: Order = res;
     // Mock confirmation email (logged by the API route; wire to Resend/SendGrid in production)
     fetch("/api/order-confirmation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order) }).catch(() => {});
     clearCart();

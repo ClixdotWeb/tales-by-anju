@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { useCatalog, useCategories, useShop, useUI, useHydrated } from "@/lib/store";
+import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Book, OrderStatus, StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Grid, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear } from "@/components/Icons";
@@ -25,7 +25,7 @@ const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a
 
 function BooksTab({ onAdd }: { onAdd: () => void }) {
   const catalog = useCatalog();
-  const patch = useShop((s) => s.patchBook);
+  const patch = useData((s) => s.patchBook);
   const toast = useUI((s) => s.toast);
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<Book | null>(null);
@@ -65,7 +65,7 @@ function BooksTab({ onAdd }: { onAdd: () => void }) {
                 </td>
                 <td className="whitespace-nowrap p-3">
                   <button onClick={() => setEditing(b)} className="icon-btn h-8 w-8 text-ink hover:bg-gold/30" aria-label={`Edit ${b.titleEn ?? b.title}`} title="Edit"><Pen size={16} /></button>
-                  <button onClick={() => { if (confirm(`Delete “${b.titleEn ?? b.title}”?`)) { patch(b.id, { deleted: true }); toast("Book deleted", { tone: "info" }); } }} className="icon-btn h-8 w-8 text-[#7A2E2E]" aria-label={`Delete ${b.titleEn ?? b.title}`}><Trash size={16} /></button>
+                  <button onClick={async () => { if (confirm(`Delete “${b.titleEn ?? b.title}”?`) && (await patch(b.id, { deleted: true }))) toast("Book deleted", { tone: "info" }); }} className="icon-btn h-8 w-8 text-[#7A2E2E]" aria-label={`Delete ${b.titleEn ?? b.title}`}><Trash size={16} /></button>
                 </td>
               </tr>
             ))}
@@ -78,9 +78,9 @@ function BooksTab({ onAdd }: { onAdd: () => void }) {
 }
 
 function OrdersTab() {
-  const orders = useShop((s) => s.orders);
-  const setStatus = useShop((s) => s.setOrderStatus);
-  if (!orders.length) return <p className="card p-8 text-center text-muted">No orders yet. Place a test order to see it here.</p>;
+  const orders = useData((s) => s.orders);
+  const setStatus = useData((s) => s.setOrderStatus);
+  if (!orders.length) return <p className="card p-8 text-center text-muted">No orders yet. They appear here as soon as a customer checks out.</p>;
   return (
     <div className="card overflow-x-auto">
       <table className="w-full min-w-[760px] text-sm">
@@ -147,39 +147,40 @@ const TABS: { key: Tab; label: string; hint: string; Icon: IconC }[] = [
   { key: "reviews", label: "Reviews", hint: "Reviews customers have written on book pages.", Icon: StarLine },
   { key: "reports", label: "Reports", hint: "Sales at a glance.", Icon: Chart },
   { key: "enquiries", label: "Enquiries", hint: "Messages sent from the Contact page.", Icon: Mail },
-  { key: "settings", label: "Settings", hint: "Your admin login and demo data.", Icon: Gear },
+  { key: "settings", label: "Settings", hint: "Your admin login.", Icon: Gear },
 ];
 
 export default function AdminPage() {
-  const hydrated = useHydrated((s) => s.hydrated);
-  const user = useShop((s) => s.user);
-  const logout = useShop((s) => s.logout);
-  const orders = useShop((s) => s.orders);
-  const newEnquiries = useShop((s) => s.enquiries.filter((e) => e.status === "New").length);
-  const openReturns = useShop((s) => s.returns.filter((r) => r.status === "Requested").length);
+  const user = useData((s) => s.user);
+  const loaded = useData((s) => s.privateLoaded);
+  const loadPrivate = useData((s) => s.loadPrivate);
+  const logout = useData((s) => s.logout);
+  const orders = useData((s) => s.orders);
+  const newEnquiries = useData((s) => s.enquiries.filter((e) => e.status === "New").length);
+  const openReturns = useData((s) => s.returns.filter((r) => r.status === "Requested").length);
   const catalog = useCatalog();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [help, setHelp] = useState(false);
 
-  useEffect(() => { if (hydrated && user?.role !== "admin") router.replace("/login?next=/admin"); }, [hydrated, user, router]);
+  useEffect(() => { if (user?.role !== "admin") router.replace("/login?next=/admin"); else loadPrivate(); }, [user, router, loadPrivate]);
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
   const stats = useMemo(() => ({
     revenue: orders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + o.total, 0),
     low: catalog.filter((b) => b.status === "in_stock" && b.stock <= 10 && b.format !== "eBook").length,
   }), [orders, catalog]);
 
-  if (!hydrated || user?.role !== "admin") return <div className="min-h-screen bg-[#EEEBE7] p-6"><div className="skeleton h-80 rounded-3xl" /></div>;
+  if (!loaded || user?.role !== "admin") return <div className="min-h-screen bg-[#EEEBE7] p-6"><div className="skeleton h-80 rounded-3xl" /></div>;
 
   const current = TABS.find((t) => t.key === tab)!;
   const badges: Partial<Record<Tab, number>> = { enquiries: newEnquiries, returns: openReturns, orders: orders.filter((o) => o.status === "Placed").length };
   const cards = [
     { label: "Total revenue", value: formatPrice(stats.revenue), note: "from non-cancelled orders", dark: true, go: "reports" as Tab },
-    { label: "Orders", value: orders.length, note: "placed in this browser", go: "orders" as Tab },
+    { label: "Orders", value: orders.length, note: "all time", go: "orders" as Tab },
     { label: "Books", value: catalog.length, note: "in the catalogue", go: "products" as Tab },
     { label: "Low stock", value: stats.low, note: "10 or fewer left", go: "products" as Tab },
   ];
-  const signOut = () => { logout(); router.push("/login"); };
+  const signOut = async () => { await logout(); router.push("/login"); router.refresh(); };
 
   return (
     <div className="min-h-screen bg-[#EEEBE7] lg:flex">
@@ -241,7 +242,6 @@ export default function AdminPage() {
                 <p className="mt-0.5 text-sm text-muted">Welcome back, {user.name.split(" ")[0]}</p>
               </div>
               <div className="flex items-center gap-2">
-                <span className="hidden rounded-full bg-white px-3 py-1.5 text-xs text-muted sm:inline">Demo: saved in this browser only</span>
                 <span title={user.email} className="grid h-10 w-10 place-items-center rounded-full bg-ink text-sm font-semibold text-cream">{user.name.charAt(0)}</span>
               </div>
             </header>

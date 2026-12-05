@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useCartLines, useShop, useUI } from "@/lib/store";
+import { useCartLines, useShop, useUI, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { site } from "@/lib/site";
 import Overlay from "./Overlay";
@@ -11,7 +11,7 @@ import { Trash, Truck } from "./Icons";
 
 export function FreeShippingBar({ subtotal }: { subtotal: number }) {
   const price = usePrice();
-  const threshold = useShop((s) => s.shipping.freeThreshold);
+  const threshold = useData((s) => s.shipping.freeThreshold);
   const left = threshold - subtotal;
   const pct = Math.min(100, (subtotal / threshold) * 100);
   return (

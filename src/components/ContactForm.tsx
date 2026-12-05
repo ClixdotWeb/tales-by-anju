@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useShop, useUI } from "@/lib/store";
+import { useShop, useUI, useData } from "@/lib/store";
 
 type F = { name: string; email: string; topic: string; message: string };
 
@@ -10,10 +10,10 @@ export default function ContactForm() {
   const [errors, setErrors] = useState<Partial<F>>({});
   const [sent, setSent] = useState(false);
   const toast = useUI((s) => s.toast);
-  const addEnquiry = useShop((s) => s.addEnquiry);
+  const addEnquiry = useData((s) => s.addEnquiry);
   const set = (k: keyof F) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const er: Partial<F> = {};
     if (f.name.trim().length < 2) er.name = "Please enter your name.";
@@ -21,7 +21,7 @@ export default function ContactForm() {
     if (f.message.trim().length < 10) er.message = "Please write a few more words.";
     setErrors(er);
     if (Object.keys(er).length) return;
-    addEnquiry({ name: f.name.trim(), email: f.email.trim(), topic: f.topic, message: f.message.trim() });
+    if (!(await addEnquiry({ name: f.name.trim(), email: f.email.trim(), topic: f.topic, message: f.message.trim() }))) return;
     setSent(true);
     toast("Message sent! We'll reply within one working day.");
   };

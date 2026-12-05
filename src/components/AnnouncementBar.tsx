@@ -2,14 +2,14 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { DEFAULT_CONTENT, useShop, useHydrated } from "@/lib/store";
+import { DEFAULT_CONTENT, useShop, useHydrated, useData } from "@/lib/store";
 import { ChevronLeft, ChevronRight, Close } from "./Icons";
 
 export default function AnnouncementBar() {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const closed = useShop((s) => s.announcementClosed);
-  const stored = useShop((s) => s.content.announcements);
+  const stored = useData((s) => s.content.announcements);
   const MESSAGES = useHydrated((s) => s.hydrated) && stored.length ? stored : DEFAULT_CONTENT.announcements;
   const close = useShop((s) => s.closeAnnouncement);
   const hydrated = useHydrated((s) => s.hydrated);

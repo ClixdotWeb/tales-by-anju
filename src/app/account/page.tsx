@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { useShop, useHydrated, useUI } from "@/lib/store";
+import { useShop, useHydrated, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Address, Order, OrderStatus } from "@/lib/types";
 import { EmptyState, PageHero } from "@/components/ui";
@@ -31,8 +31,8 @@ function Tracker({ status }: { status: OrderStatus }) {
 }
 
 function ReturnBox({ o }: { o: Order }) {
-  const existing = useShop((s) => s.returns.find((r) => r.orderId === o.id));
-  const requestReturn = useShop((s) => s.requestReturn);
+  const existing = useData((s) => s.returns.find((r) => r.orderId === o.id));
+  const requestReturn = useData((s) => s.requestReturn);
   const toast = useUI((s) => s.toast);
   const [show, setShow] = useState(false);
   const [reason, setReason] = useState("");
@@ -46,8 +46,7 @@ function ReturnBox({ o }: { o: Order }) {
       onSubmit={(e) => {
         e.preventDefault();
         if (reason.trim().length < 5) return toast("Please tell us why you're returning it.", { tone: "error" });
-        requestReturn(o.id, o.email, reason.trim());
-        toast("Return requested. We'll get back to you within 2 working days.");
+        requestReturn(o.id, reason.trim()).then((ok) => ok && toast("Return requested. We'll get back to you within 2 working days."));
       }}
     >
       <label htmlFor={`ret-${o.id}`} className="label">Why are you returning this order?</label>
@@ -131,16 +130,19 @@ function Addresses() {
 
 export default function AccountPage() {
   const hydrated = useHydrated((s) => s.hydrated);
-  const user = useShop((s) => s.user);
-  const logout = useShop((s) => s.logout);
-  const orders = useShop((s) => s.orders);
+  const user = useData((s) => s.user);
+  const logout = useData((s) => s.logout);
+  const orders = useData((s) => s.orders);
   const wish = useShop((s) => s.wishlist.length);
   const router = useRouter();
   const [tab, setTab] = useState<"orders" | "addresses">("orders");
   const [trackId, setTrackId] = useState("");
   const [tracked, setTracked] = useState<Order | null | undefined>(undefined);
+  const loadPrivate = useData((s) => s.loadPrivate);
+  const fetchOrder = useData((s) => s.fetchOrder);
 
   useEffect(() => { if (hydrated && !user) router.replace("/login?next=/account"); }, [hydrated, user, router]);
+  useEffect(() => { if (user) loadPrivate(); }, [user, loadPrivate]);
   if (!hydrated || !user) return <div className="container py-16"><div className="skeleton h-80" /></div>;
 
   const mine = orders.filter((o) => o.email === user.email || user.role === "admin");
@@ -155,12 +157,12 @@ export default function AccountPage() {
           ))}
           <Link href="/wishlist" className="rounded-full px-4 py-2.5 text-sm font-semibold hover:bg-page">Wishlist ({wish})</Link>
           {user.role === "admin" && <Link href="/admin" className="rounded-full px-4 py-2.5 text-sm font-semibold hover:bg-page">Admin dashboard</Link>}
-          <button onClick={() => { logout(); router.push("/"); }} className="rounded-full px-4 py-2.5 text-left text-sm font-semibold text-[#7A2E2E] hover:bg-page">Log out</button>
+          <button onClick={async () => { await logout(); router.push("/"); router.refresh(); }} className="rounded-full px-4 py-2.5 text-left text-sm font-semibold text-[#7A2E2E] hover:bg-page">Log out</button>
         </nav>
         <div>
           {tab === "orders" ? (
             <>
-              <form onSubmit={(e) => { e.preventDefault(); setTracked(orders.find((o) => o.id.toLowerCase() === trackId.trim().toLowerCase()) ?? null); }} className="card mb-6 flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
+              <form onSubmit={async (e) => { e.preventDefault(); setTracked(await fetchOrder(trackId.trim().toUpperCase())); }} className="card mb-6 flex flex-col gap-3 p-5 sm:flex-row sm:items-end">
                 <div className="flex-1"><label htmlFor="track" className="label">Track an order</label><input id="track" value={trackId} onChange={(e) => setTrackId(e.target.value)} placeholder="Order ID, e.g. TBA-AB12C34" className="input" /></div>
                 <button className="btn-ink">Track</button>
               </form>

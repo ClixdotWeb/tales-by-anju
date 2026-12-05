@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Book } from "@/lib/types";
-import { useShop, useUI, useHydrated } from "@/lib/store";
+import { useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { Stars } from "../ui";
 import { Star } from "../Icons";
 
@@ -13,10 +13,10 @@ const SAMPLE = [
 ];
 
 export default function Reviews({ book }: { book: Book }) {
-  const all = useShop((s) => s.reviews);
+  const all = useData((s) => s.reviews);
   const hydrated = useHydrated((s) => s.hydrated);
-  const addReview = useShop((s) => s.addReview);
-  const user = useShop((s) => s.user);
+  const addReview = useData((s) => s.addReview);
+  const user = useData((s) => s.user);
   const toast = useUI((s) => s.toast);
   const mine = useMemo(() => (hydrated ? all.filter((r) => r.bookId === book.id) : []), [all, book.id, hydrated]);
   const [rating, setRating] = useState(0);
@@ -25,11 +25,11 @@ export default function Reviews({ book }: { book: Book }) {
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!rating) return setErr("Please choose a star rating.");
     if (text.trim().length < 10) return setErr("Please write at least 10 characters.");
-    addReview({ bookId: book.id, name: name.trim() || user?.name || "Reader", rating, text: text.trim() });
+    if (!(await addReview({ bookId: book.id, name: name.trim() || user?.name || "Reader", rating, text: text.trim() }))) return;
     setErr(""); setRating(0); setText(""); setName("");
     toast("Thanks for your review!");
   };

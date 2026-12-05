@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { DEFAULT_CONTENT, useHydrated, useShop } from "@/lib/store";
+import { DEFAULT_CONTENT, useHydrated, useShop, useData } from "@/lib/store";
 import { useState, type PointerEvent } from "react";
 import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import Image from "next/image";
@@ -10,7 +10,7 @@ const ease = [0.22, 1, 0.36, 1] as const;
 
 export default function Hero() {
   const hydrated = useHydrated((s) => s.hydrated);
-  const content = useShop((s) => s.content);
+  const content = useData((s) => s.content);
   const heroTitle = hydrated && content.heroTitle ? content.heroTitle : DEFAULT_CONTENT.heroTitle;
   const heroSubtitle = hydrated && content.heroSubtitle ? content.heroSubtitle : DEFAULT_CONTENT.heroSubtitle;
   const [q, setQ] = useState("");

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import type { Category } from "@/lib/types";
-import { categoryImage, useCatalog, useCategories, useShop, useUI } from "@/lib/store";
+import { categoryImage, useCatalog, useCategories, useShop, useUI, useData } from "@/lib/store";
 import { resizeImage } from "@/lib/image";
 import Overlay from "../Overlay";
 import { Pen, Plus, Trash } from "../Icons";
@@ -17,9 +17,9 @@ type Form = { name: string; nameMl: string; blurb: string; image: string };
 export default function CategoriesManager() {
   const cats = useCategories();
   const catalog = useCatalog();
-  const add = useShop((s) => s.addCategory);
-  const update = useShop((s) => s.updateCategory);
-  const remove = useShop((s) => s.deleteCategory);
+  const add = useData((s) => s.addCategory);
+  const update = useData((s) => s.updateCategory);
+  const remove = useData((s) => s.deleteCategory);
   const toast = useUI((s) => s.toast);
   const [editing, setEditing] = useState<Category | "new" | null>(null);
   const [f, setF] = useState<Form>({ name: "", nameMl: "", blurb: "", image: "" });
@@ -44,7 +44,7 @@ export default function CategoriesManager() {
     catch { setErrors((e) => ({ ...e, image: "Couldn't read that image." })); }
   };
 
-  const save = (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const er: typeof errors = {};
     const name = f.name.trim();
@@ -55,15 +55,15 @@ export default function CategoriesManager() {
     setErrors(er);
     if (Object.keys(er).length) return;
     const data = { name, nameMl: f.nameMl.trim(), blurb: f.blurb.trim() || `Books in ${name}.`, image: f.image || undefined };
-    if (editing === "new") { add({ slug, ...data }); toast(`Added category “${name}”`); }
-    else if (editing) { update(editing.slug, data); toast(`Saved “${name}”`); }
+    if (editing === "new") { if (!(await add({ slug, ...data }))) return; toast(`Added category “${name}”`); }
+    else if (editing) { if (!(await update(editing.slug, data))) return; toast(`Saved “${name}”`); }
     setEditing(null);
   };
 
   const del = (c: Category) => {
     const n = count(c.slug);
     if (n > 0) return toast(`Move its ${n} book${n > 1 ? "s" : ""} to another category first.`, { tone: "error" });
-    if (confirm(`Delete the category “${c.name}”?`)) { remove(c.slug); toast("Category deleted", { tone: "info" }); }
+    if (confirm(`Delete the category “${c.name}”?`)) remove(c.slug).then((ok) => ok && toast("Category deleted", { tone: "info" }));
   };
 
   return (
