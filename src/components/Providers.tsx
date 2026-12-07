@@ -23,12 +23,12 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       {children}
       <HideOnAdmin>
         <FloatingButtons />
+        <CookieBanner />
       </HideOnAdmin>
       <CartDrawer />
       <QuickView />
       <SearchOverlay />
       <Toaster />
-      <CookieBanner />
     </MotionConfig>
   );
 }

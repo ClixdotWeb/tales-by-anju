@@ -3,12 +3,13 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Book, OrderStatus, StockStatus } from "@/lib/types";
-import { Play, Trash, Pen, Grid, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen } from "@/components/Icons";
+import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
+import Overview, { CalendarIcon, DAY, fmtDate, ranges, type Period } from "@/components/admin/Overview";
 import Select from "@/components/Select";
 import EditBookModal from "@/components/admin/EditBookModal";
 import AddBookForm from "@/components/admin/AddBookForm";
@@ -134,22 +135,154 @@ type Tab =
 
 type IconC = (p: { size?: number }) => React.ReactElement;
 const TABS: { key: Tab; label: string; hint: string; Icon: IconC }[] = [
-  { key: "dashboard", label: "Dashboard", hint: "", Icon: Grid },
+  { key: "dashboard", label: "Dashboard", hint: "", Icon: Home },
   { key: "orders", label: "Orders", hint: "Track every order and update its status.", Icon: Cart },
   { key: "prebooks", label: "Pre-books", hint: "Pre-book requests from the Pre-Order page: featured books and general requests.", Icon: BookOpen },
-  { key: "payments", label: "Payments", hint: "How each order was paid, with totals by method.", Icon: Bank },
-  { key: "returns", label: "Returns", hint: "Return requests from customers. Approve, reject or mark refunded.", Icon: Undo },
   { key: "products", label: "Products", hint: "Edit prices, stock and details, or add a new book.", Icon: Box },
   { key: "categories", label: "Categories", hint: "Add, edit and remove the shelves your books sit on.", Icon: Tag },
-  { key: "contents", label: "Contents", hint: "Text shown on the site: announcement bar and home page heading.", Icon: FileText },
-  { key: "shipping", label: "Shipping", hint: "Delivery rates used at checkout.", Icon: Truck },
   { key: "customers", label: "Customers", hint: "Everyone who has signed up or ordered.", Icon: Users },
+  { key: "payments", label: "Payments", hint: "How each order was paid, with totals by method.", Icon: Bank },
+  { key: "returns", label: "Returns", hint: "Return requests from customers. Approve, reject or mark refunded.", Icon: Undo },
+  { key: "reports", label: "Reports", hint: "Sales at a glance.", Icon: Chart },
   { key: "coupons", label: "Coupons", hint: "Discount codes customers can use at checkout.", Icon: Ticket },
   { key: "reviews", label: "Reviews", hint: "Reviews customers have written on book pages.", Icon: StarLine },
-  { key: "reports", label: "Reports", hint: "Sales at a glance.", Icon: Chart },
   { key: "enquiries", label: "Enquiries", hint: "Messages sent from the Contact page.", Icon: Mail },
+  { key: "contents", label: "Contents", hint: "Text shown on the site: announcement bar and home page heading.", Icon: FileText },
+  { key: "shipping", label: "Shipping", hint: "Delivery rates used at checkout.", Icon: Truck },
   { key: "settings", label: "Settings", hint: "Your admin login.", Icon: Gear },
 ];
+const PERIODS: Period[] = ["Day", "Week", "Month", "Year"];
+
+/** Closes a popover when clicking outside it or pressing Escape. */
+function useDismiss(open: boolean, close: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) close(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("mousedown", down);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", down); document.removeEventListener("keydown", key); };
+  }, [open, close]);
+  return ref;
+}
+
+const pop = "absolute right-0 top-[calc(100%+8px)] z-40 w-[min(340px,calc(100vw-2rem))] overflow-hidden rounded-[18px] border border-ink/10 bg-white text-ink shadow-[0_20px_40px_-20px_rgba(43,27,20,.3)]";
+
+function GlobalSearch({ go }: { go: (t: Tab) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useDismiss(open, close);
+  const catalog = useCatalog();
+  const orders = useData((s) => s.orders);
+  const customers = useData((s) => s.customers);
+  const t = q.trim().toLowerCase();
+  const results = !t ? [] : [
+    ...orders.filter((o) => `${o.id} ${o.address.name} ${o.email} ${o.address.phone}`.toLowerCase().includes(t)).slice(0, 4)
+      .map((o) => ({ key: "o" + o.id, tag: "Order", title: `#${o.id}`, sub: `${o.address.name} · ${formatPrice(o.total)}`, tab: "orders" as Tab })),
+    ...catalog.filter((b) => `${b.title} ${b.titleEn ?? ""} ${b.author} ${b.isbn}`.toLowerCase().includes(t)).slice(0, 4)
+      .map((b) => ({ key: "b" + b.id, tag: "Book", title: b.titleEn ?? b.title, sub: b.author, tab: "products" as Tab })),
+    ...customers.filter((c) => `${c.name} ${c.email}`.toLowerCase().includes(t)).slice(0, 3)
+      .map((c) => ({ key: "c" + c.email, tag: "Customer", title: c.name, sub: c.email, tab: "customers" as Tab })),
+  ];
+  return (
+    <div ref={ref} className="relative min-w-0 flex-1 sm:w-[260px] sm:flex-none">
+      <label className="flex h-11 items-center gap-2 rounded-full bg-white px-4 focus-within:ring-2 focus-within:ring-ink/30">
+        <Search size={18} />
+        <span className="sr-only">Search orders, books and customers</span>
+        <input
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+          placeholder="Search..."
+          className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-ink/70"
+        />
+      </label>
+      {open && t && (
+        <div className={pop} role="listbox" aria-label="Search results">
+          {results.length === 0 ? <p className="p-4 text-sm text-muted">Nothing matches “{q}”.</p> : (
+            <ul className="max-h-80 overflow-y-auto py-1" data-lenis-prevent>
+              {results.map((r) => (
+                <li key={r.key}>
+                  <button onClick={() => { go(r.tab); setOpen(false); setQ(""); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-cream focus-visible:bg-cream focus-visible:outline-none">
+                    <span className="w-[70px] shrink-0 rounded-full bg-page/70 py-0.5 text-center text-[11px] font-semibold">{r.tag}</span>
+                    <span className="min-w-0"><span className="block truncate text-sm font-semibold">{r.title}</span><span className="block truncate text-xs text-muted">{r.sub}</span></span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Notifications({ go }: { go: (t: Tab) => void }) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useDismiss(open, close);
+  const orders = useData((s) => s.orders);
+  const prebooks = useData((s) => s.prebookings);
+  const enquiries = useData((s) => s.enquiries);
+  const returns = useData((s) => s.returns);
+  const catalog = useCatalog();
+  const low = catalog.filter((b) => b.status === "in_stock" && b.stock <= 10 && b.format !== "eBook");
+  const items = [
+    { n: orders.filter((o) => o.status === "Placed").length, text: "new orders to pack", tab: "orders" as Tab },
+    { n: prebooks.filter((p) => p.status === "New").length, text: "new pre-book requests", tab: "prebooks" as Tab },
+    { n: low.length, text: "books low on stock (10 or fewer)", tab: "products" as Tab },
+    { n: returns.filter((r) => r.status === "Requested").length, text: "return requests", tab: "returns" as Tab },
+    { n: enquiries.filter((e) => e.status === "New").length, text: "new enquiries", tab: "enquiries" as Tab },
+  ].filter((i) => i.n > 0);
+  const total = items.reduce((s, i) => s + i.n, 0);
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={`Notifications${total ? `, ${total} new` : ""}`} className="relative grid h-11 w-11 place-items-center rounded-full bg-white transition hover:bg-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/30">
+        <Bell size={18} />
+        {total > 0 && <span aria-hidden className="absolute right-3 top-2.5 h-2 w-2 rounded-full bg-[#D9534F] ring-2 ring-white" />}
+      </button>
+      {open && (
+        <div className={pop}>
+          <p className="border-b border-ink/10 px-4 py-3 text-sm font-semibold">Notifications</p>
+          {items.length === 0 ? <p className="p-4 text-sm text-muted">You&apos;re all caught up.</p> : (
+            <ul className="py-1">
+              {items.map((i) => (
+                <li key={i.text}>
+                  <button onClick={() => { go(i.tab); setOpen(false); }} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-cream focus-visible:bg-cream focus-visible:outline-none">
+                    <span className="grid h-7 min-w-[28px] place-items-center rounded-full bg-gold px-1.5 text-xs font-semibold text-ink">{i.n}</span>
+                    <span>{i.text}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProfileMenu({ name, email, onLogout }: { name: string; email: string; onLogout: () => void }) {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useDismiss(open, close);
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Account menu" className="grid h-11 w-11 place-items-center rounded-full bg-ink text-sm font-semibold text-cream ring-2 ring-white transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-ink/40">
+        {name.charAt(0).toUpperCase()}
+      </button>
+      {open && (
+        <div className={clsx(pop, "!w-60")}>
+          <div className="border-b border-ink/10 px-4 py-3"><p className="truncate text-sm font-semibold">{name}</p><p className="truncate text-xs text-muted">{email}</p></div>
+          <Link href="/" className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-cream"><Globe size={16} /> View store</Link>
+          <button onClick={onLogout} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-cream"><Logout size={16} /> Log out</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AdminPage() {
   const user = useData((s) => s.user);
@@ -160,124 +293,121 @@ export default function AdminPage() {
   const newEnquiries = useData((s) => s.enquiries.filter((e) => e.status === "New").length);
   const newPreBooks = useData((s) => s.prebookings.filter((p) => p.status === "New").length);
   const openReturns = useData((s) => s.returns.filter((r) => r.status === "Requested").length);
-  const catalog = useCatalog();
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [help, setHelp] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [period, setPeriod] = useState<Period>("Month");
 
   useEffect(() => { if (user?.role !== "admin") router.replace("/login?next=/admin"); else loadPrivate(); }, [user, router, loadPrivate]);
-  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
-  const stats = useMemo(() => ({
-    revenue: orders.filter((o) => o.status !== "Cancelled").reduce((s, o) => s + o.total, 0),
-    low: catalog.filter((b) => b.status === "in_stock" && b.stock <= 10 && b.format !== "eBook").length,
-  }), [orders, catalog]);
+  useEffect(() => { window.scrollTo(0, 0); setDrawer(false); }, [tab]);
+  useEffect(() => {
+    if (!drawer) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setDrawer(false); };
+    document.addEventListener("keydown", k);
+    return () => document.removeEventListener("keydown", k);
+  }, [drawer]);
 
-  if (!loaded || user?.role !== "admin") return <div className="min-h-screen bg-[#EEEBE7] p-6"><div className="skeleton h-80 rounded-3xl" /></div>;
+  if (!loaded || user?.role !== "admin")
+    return (
+      <div className="min-h-screen bg-cream p-6 lg:pl-[260px]">
+        <div className="h-10 w-48 animate-pulse rounded-full bg-white/80" />
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-32 animate-pulse rounded-[22px] bg-white/80" />)}</div>
+        <div className="mt-5 h-72 animate-pulse rounded-[22px] bg-white/80" />
+      </div>
+    );
 
   const current = TABS.find((t) => t.key === tab)!;
   const badges: Partial<Record<Tab, number>> = { prebooks: newPreBooks, enquiries: newEnquiries, returns: openReturns, orders: orders.filter((o) => o.status === "Placed").length };
-  const cards = [
-    { label: "Total revenue", value: formatPrice(stats.revenue), note: "from non-cancelled orders", dark: true, go: "reports" as Tab },
-    { label: "Orders", value: orders.length, note: "all time", go: "orders" as Tab },
-    { label: "Books", value: catalog.length, note: "in the catalogue", go: "products" as Tab },
-    { label: "Low stock", value: stats.low, note: "10 or fewer left", go: "products" as Tab },
-  ];
   const signOut = async () => { await logout(); router.push("/login"); router.refresh(); };
+  const go = (t: Tab) => setTab(t);
+  const { cur } = ranges(period);
+
+  const navItem = (key: Tab, label: string, Icon: IconC) => (
+    <button
+      key={key}
+      onClick={() => go(key)}
+      aria-current={tab === key ? "page" : undefined}
+      className={clsx(
+        "flex w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-[16px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/30",
+        tab === key ? "bg-page font-semibold text-ink" : "text-ink/80 hover:bg-cream hover:text-ink"
+      )}
+    >
+      <Icon size={19} />
+      <span className="flex-1 text-left">{label}</span>
+      {!!badges[key] && <span className="grid h-5 min-w-[20px] place-items-center rounded-full bg-ink px-1.5 text-[10px] font-semibold text-cream">{badges[key]}</span>}
+    </button>
+  );
+
+  const sidebar = (
+    <div className="flex h-full flex-col px-4 py-6">
+      <div className="flex items-center justify-between px-2">
+        <button onClick={() => go("dashboard")} aria-label="Tales by Anju admin, dashboard">
+          <Image src="/logo/tales-by-anju.png" alt="Tales by Anju" width={908} height={388} priority className="h-12 w-auto" />
+        </button>
+        <button onClick={() => setDrawer(false)} aria-label="Close menu" className="grid h-9 w-9 place-items-center rounded-full hover:bg-page lg:hidden"><Close size={18} /></button>
+      </div>
+
+      <nav aria-label="Admin sections" className="no-scrollbar mt-6 flex-1 space-y-0.5 overflow-y-auto" data-lenis-prevent>
+        {TABS.filter((t) => t.key !== "settings").map((t) => navItem(t.key, t.label, t.Icon))}
+
+        {/* promo card, like the "Upgrade to Pro" tile */}
+        <div className="relative !mt-6 overflow-hidden rounded-[20px] bg-ink p-5 text-center text-cream">
+          <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(115deg,transparent_35%,rgba(255,255,255,.06)_35%,rgba(255,255,255,.06)_60%,transparent_60%)]" />
+          <p className="relative font-semibold">New here?</p>
+          <p className="relative mt-2 text-xs leading-relaxed text-cream/80">Watch the 2-minute video tour of every section.</p>
+          <button onClick={() => setHelp(true)} className="relative mt-4 inline-flex items-center gap-2 rounded-full bg-gold px-5 py-2 text-sm font-semibold text-ink transition hover:bg-gold-light"><Play size={14} /> Watch</button>
+        </div>
+      </nav>
+
+      <div className="mt-4 space-y-0.5 border-t border-ink/10 pt-4">
+        {navItem("settings", "Settings", Gear)}
+        <Link href="/" className="flex items-center gap-3.5 rounded-xl px-3 py-2.5 text-[16px] text-ink/80 hover:bg-cream hover:text-ink"><Globe size={19} /> View store</Link>
+        <button onClick={signOut} className="flex w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-[16px] text-ink/80 hover:bg-cream hover:text-ink"><Logout size={19} /> Log out</button>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-[#EEEBE7] lg:flex">
-      {/* ---------- white sidebar (top bar on phones) ---------- */}
-      <aside className="sticky top-0 z-30 border-b border-ink/10 bg-white lg:h-screen lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-r" aria-label="Admin navigation">
-        <div className="flex h-full flex-col gap-3 p-3 lg:gap-0 lg:px-5 lg:py-5">
-          <div className="flex items-center justify-between">
-            <Link href="/admin" onClick={() => setTab("dashboard")} aria-label="Tales by Anju admin, dashboard" className="flex items-center">
-              <Image src="/logo/tales-by-anju.png" alt="Tales by Anju" width={908} height={388} priority className="h-10 w-auto lg:h-14" />
-            </Link>
-            <div className="flex shrink-0 items-center lg:hidden">
-              <button onClick={() => setHelp(true)} aria-label="How to use (video tutorial)" title="How to use" className="grid h-9 w-9 place-items-center rounded-full text-gold-dark hover:bg-[#EEEBE7]"><Play size={16} /></button>
-              <Link href="/" aria-label="View site" title="View site" className="grid h-9 w-9 place-items-center rounded-full text-ink/70 hover:bg-[#EEEBE7]"><Globe size={17} /></Link>
-              <button onClick={signOut} aria-label="Log out" title="Log out" className="grid h-9 w-9 place-items-center rounded-full text-ink/70 hover:bg-[#EEEBE7]"><Logout size={17} /></button>
-            </div>
+    <div className="min-h-screen bg-cream font-sans text-ink">
+      {/* sidebar: fixed on desktop, drawer on phones/tablets */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[250px] bg-white lg:block">{sidebar}</aside>
+      <div className={clsx("fixed inset-0 z-50 lg:hidden", drawer ? "visible" : "invisible")} aria-hidden={!drawer}>
+        <div onClick={() => setDrawer(false)} className={clsx("absolute inset-0 bg-black/40 transition-opacity", drawer ? "opacity-100" : "opacity-0")} />
+        <aside role="dialog" aria-modal="true" aria-label="Admin menu" className={clsx("absolute inset-y-0 left-0 w-[280px] max-w-[85vw] bg-white shadow-2xl transition-transform duration-300", drawer ? "translate-x-0" : "-translate-x-full")}>
+          {sidebar}
+        </aside>
+      </div>
+
+      <div className="min-w-0 px-4 py-5 sm:px-6 lg:ml-[250px] lg:px-8 lg:py-6">
+        {/* top bar */}
+        <header className="flex flex-wrap items-center gap-3">
+          <button onClick={() => setDrawer(true)} aria-label="Open menu" className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white lg:hidden"><Menu size={20} /></button>
+          <h1 className="mr-auto text-[28px] font-normal tracking-tight sm:text-[32px]">{current.label}</h1>
+          <div className="order-last flex w-full items-center gap-3 sm:order-none sm:w-auto">
+            <GlobalSearch go={go} />
+            <Notifications go={go} />
+            <ProfileMenu name={user.name} email={user.email} onLogout={signOut} />
           </div>
+        </header>
 
-          <nav
-            className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 lg:mx-0 lg:mt-6 lg:flex-1 lg:flex-col lg:overflow-y-auto lg:px-0"
-            role="tablist"
-            aria-label="Sections"
-            data-lenis-prevent
-          >
-            {TABS.map(({ key, label, Icon }) => (
-              <button
-                key={key}
-                role="tab"
-                aria-selected={tab === key}
-                onClick={() => setTab(key)}
-                className={clsx(
-                  "flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2 text-[14px] font-medium transition lg:py-[6px]",
-                  tab === key ? "bg-ink text-cream" : "text-ink/70 hover:bg-[#EEEBE7] hover:text-ink"
-                )}
-              >
-                <Icon size={18} />
-                <span className="flex-1 text-left">{label}</span>
-                {!!badges[key] && (
-                  <span className={clsx("grid h-5 min-w-[20px] place-items-center rounded-full px-1 text-[10px] font-semibold", tab === key ? "bg-gold text-ink" : "bg-ink text-cream")}>{badges[key]}</span>
-                )}
-              </button>
-            ))}
-          </nav>
-
-          <div className="mt-3 hidden items-center gap-1 border-t border-ink/10 pt-3 lg:flex">
-            <button onClick={() => setHelp(true)} className="flex flex-1 items-center gap-2 rounded-xl px-3 py-2 text-[14px] font-medium text-gold-dark hover:bg-[#EEEBE7]"><Play size={16} /> How to use</button>
-            <Link href="/" aria-label="View site" title="View site" className="grid h-9 w-9 place-items-center rounded-xl text-ink/70 hover:bg-[#EEEBE7] hover:text-ink"><Globe size={18} /></Link>
-            <button onClick={signOut} aria-label="Log out" title="Log out" className="grid h-9 w-9 place-items-center rounded-xl text-ink/70 hover:bg-[#EEEBE7] hover:text-ink"><Logout size={18} /></button>
-          </div>
-        </div>
-      </aside>
-
-      {/* ---------- main ---------- */}
-      <div className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
         {tab === "dashboard" ? (
           <>
-            <header className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h1 className="text-2xl font-semibold md:text-3xl">Dashboard</h1>
-                <p className="mt-0.5 text-sm text-muted">Welcome back, {user.name.split(" ")[0]}</p>
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+              <div role="group" aria-label="Period" className="flex gap-1.5 sm:gap-2.5">
+                {PERIODS.map((p) => (
+                  <button key={p} onClick={() => setPeriod(p)} aria-pressed={period === p} className={clsx("rounded-full px-4 py-2 text-sm font-medium transition sm:px-5", period === p ? "bg-ink text-cream" : "bg-white text-ink hover:bg-cream")}>{p}</button>
+                ))}
               </div>
-              <div className="flex items-center gap-2">
-                <span title={user.email} className="grid h-10 w-10 place-items-center rounded-full bg-ink text-sm font-semibold text-cream">{user.name.charAt(0)}</span>
-              </div>
-            </header>
-            <section className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Shop summary">
-              {cards.map((c) => (
-                <button key={c.label} onClick={() => setTab(c.go)} className={clsx("rounded-2xl p-4 text-left transition hover:-translate-y-0.5 sm:p-5", c.dark ? "bg-ink text-cream" : "bg-white text-ink")}>
-                  <p className={clsx("text-sm", c.dark ? "text-cream/80" : "text-muted")}>{c.label}</p>
-                  <p className="mt-2 truncate text-2xl font-semibold sm:text-3xl">{c.value}</p>
-                  <p className={clsx("mt-1 text-xs", c.dark ? "text-cream/60" : "text-muted")}>{c.note}</p>
-                </button>
-              ))}
-            </section>
-            <button onClick={() => setHelp(true)} className="group mt-4 flex w-full items-center gap-4 rounded-2xl bg-white p-4 text-left transition hover:-translate-y-0.5 sm:p-5">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-gold text-ink transition group-hover:scale-105"><Play size={20} /></span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">New here? Watch the dashboard tutorial</span>
-                <span className="block text-sm text-muted">A 2-minute video showing every section, with chapters you can jump to.</span>
+              <span className="hidden items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium sm:inline-flex">
+                <CalendarIcon size={16} /> {fmtDate(cur[0])} – {fmtDate(new Date(+cur[1] - DAY))}
               </span>
-              <span className="hidden text-sm font-semibold text-gold-dark sm:inline">Watch →</span>
-            </button>
-            {(newEnquiries > 0 || openReturns > 0 || newPreBooks > 0) && (
-              <section className="mt-4 flex flex-wrap gap-3">
-                {newPreBooks > 0 && <button onClick={() => setTab("prebooks")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{newPreBooks} new pre-book request{newPreBooks > 1 ? "s" : ""} →</button>}
-                {newEnquiries > 0 && <button onClick={() => setTab("enquiries")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{newEnquiries} new enquir{newEnquiries > 1 ? "ies" : "y"} →</button>}
-                {openReturns > 0 && <button onClick={() => setTab("returns")} className="rounded-full bg-gold/25 px-4 py-2 text-sm font-semibold">{openReturns} return request{openReturns > 1 ? "s" : ""} →</button>}
-              </section>
-            )}
+            </div>
+            <div className="mt-5"><Overview go={go} period={period} /></div>
           </>
         ) : (
-          <section className="rounded-2xl bg-white p-4 sm:p-6" aria-labelledby="admin-section-h">
-            <div className="border-b border-ink/10 pb-4">
-              <h2 id="admin-section-h" className="text-lg font-semibold">{current.label}</h2>
-              <p className="text-sm text-muted">{current.hint}</p>
-            </div>
+          <section className="mt-5 rounded-[22px] bg-white p-4 sm:p-6" aria-label={current.label}>
+            <p className="border-b border-ink/10 pb-4 text-sm text-muted">{current.hint}</p>
             <div className="mt-5">
               {tab === "orders" && <OrdersTab />}
               {tab === "prebooks" && <PreBooksSection />}

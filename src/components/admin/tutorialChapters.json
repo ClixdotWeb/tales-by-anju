@@ -1,61 +1,69 @@
 {
-  "duration": 138,
+  "duration": 249,
   "chapters": [
     {
       "label": "Logging in",
-      "t": 6
+      "t": 12.4
     },
     {
       "label": "Dashboard",
-      "t": 17.6
+      "t": 26.2
     },
     {
       "label": "Orders",
-      "t": 28.2
+      "t": 72.8
     },
     {
-      "label": "Payments",
-      "t": 35.8
-    },
-    {
-      "label": "Returns",
-      "t": 41.2
+      "label": "Pre-books",
+      "t": 85.8
     },
     {
       "label": "Products",
-      "t": 49.2
+      "t": 98.2
     },
     {
       "label": "Categories",
-      "t": 69.6
-    },
-    {
-      "label": "Contents",
-      "t": 81.2
-    },
-    {
-      "label": "Shipping",
-      "t": 87.2
+      "t": 128.8
     },
     {
       "label": "Customers",
-      "t": 93.2
+      "t": 141.4
+    },
+    {
+      "label": "Payments",
+      "t": 151.4
+    },
+    {
+      "label": "Returns",
+      "t": 158.2
+    },
+    {
+      "label": "Reports",
+      "t": 169.8
     },
     {
       "label": "Coupons",
-      "t": 99
+      "t": 179.8
     },
     {
-      "label": "Reviews & reports",
-      "t": 109.4
+      "label": "Reviews",
+      "t": 188.8
     },
     {
       "label": "Enquiries",
-      "t": 119.6
+      "t": 197.3
+    },
+    {
+      "label": "Contents",
+      "t": 206.8
+    },
+    {
+      "label": "Shipping",
+      "t": 214.8
     },
     {
       "label": "Settings",
-      "t": 126.2
+      "t": 224.2
     }
   ]
 }
