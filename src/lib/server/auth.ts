@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { and, eq, gt, lt } from "drizzle-orm";
-import { db } from "./db";
+import { db, dbUsable } from "./db";
 import { sessions, users } from "./schema";
 import type { User } from "../types";
 
@@ -37,14 +37,19 @@ export async function destroySession() {
 /** The signed-in person for this request, or null. Cached per request. */
 export const getCurrentUser = cache(async (): Promise<(User & { id: number }) | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
-  if (!token || !process.env.DATABASE_URL) return null;
-  const rows = await db()
-    .select({ id: users.id, name: users.name, email: users.email, role: users.role })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, sha256(token)), gt(sessions.expiresAt, new Date())))
-    .limit(1);
-  return rows[0] ?? null;
+  if (!token || !dbUsable()) return null;
+  try {
+    const rows = await db()
+      .select({ id: users.id, name: users.name, email: users.email, role: users.role })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .where(and(eq(sessions.id, sha256(token)), gt(sessions.expiresAt, new Date())))
+      .limit(1);
+    return rows[0] ?? null;
+  } catch (e) {
+    console.error("[db] Couldn't check the login session:", (e as Error).message);
+    return null;
+  }
 });
 
 export async function requireUser() {

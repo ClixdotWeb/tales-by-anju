@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { asc, desc, eq, inArray } from "drizzle-orm";
-import { db } from "./db";
+import { db, dbUsable } from "./db";
 import * as t from "./schema";
 import type { Book, Category, Order } from "../types";
 import { seedBooks, seedCategories } from "../seed";
@@ -55,8 +55,13 @@ const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [ST
 
 /** Cached catalogue; admin changes clear the cache straight away. */
 export async function getSnapshot(): Promise<Snapshot> {
-  if (!process.env.DATABASE_URL) return FALLBACK;
-  return cachedSnapshot();
+  if (!dbUsable()) return FALLBACK;
+  try {
+    return await cachedSnapshot();
+  } catch (e) {
+    console.error("[db] Couldn't load the catalogue, showing the starting catalogue instead:", (e as Error).message);
+    return FALLBACK;
+  }
 }
 
 /* ---------- admin & account reads (never cached) ---------- */
