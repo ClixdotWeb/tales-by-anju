@@ -14,6 +14,7 @@ import { UserError, createSession, destroySession, getCurrentUser, rateLimit, re
 import { hashPassword, verifyPassword } from "./server/password";
 import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, type AdminState } from "./server/data";
 import { storeImage } from "./server/uploads";
+import { sendMailLater, shopInbox } from "./server/mail";
 import { EMAIL_RE, isPhone, joinTitles, type PreBookPayload } from "./prebook";
 import { site } from "./site";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
@@ -215,6 +216,46 @@ export async function placeOrder(input: PlaceOrderInput) {
     });
 
     (await cookies()).set("tba_last_order", order.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 86_400 });
+    const items = order.items.map((i) => `  • ${i.title} × ${i.qty}: ₹${i.price * i.qty}`).join("\n");
+    const totals = [`Subtotal: ₹${order.subtotal}`, order.discount ? `Discount: -₹${order.discount}` : "", `Shipping: ₹${order.shipping}`, `Total: ₹${order.total}`].filter(Boolean).join("\n");
+    const ship = [order.address.name, order.address.line1, order.address.line2, [order.address.city, order.address.state, order.address.postcode].filter(Boolean).join(", "), order.address.country].filter(Boolean).join("\n");
+    sendMailLater(
+      {
+        to: order.email,
+        subject: `Your Tales by Anju order ${order.id} is confirmed`,
+        text: `Hi ${order.address.name.split(" ")[0]},
+
+Thank you for your order! Here's what's on its way:
+${items}
+
+${totals}
+Delivery: ${order.shippingMethod}
+
+Shipping to:
+${ship}
+
+Track your order: ${site.url}/account
+
+With love from our shelves,
+Tales by Anju`,
+      },
+      {
+        to: shopInbox(),
+        replyTo: order.email,
+        subject: `New order ${order.id}: ₹${order.total}`,
+        text: `Order ${order.id}
+Customer: ${order.address.name} <${order.email}>, ${order.address.phone}
+Payment: ${order.paymentMethod}
+
+${items}
+
+${totals}
+Delivery: ${order.shippingMethod}
+
+${ship}
+${order.notes ? `\nNote: ${order.notes}` : ""}`,
+      }
+    );
     refresh();
     return order;
   });
@@ -250,6 +291,12 @@ export async function addEnquiry(input: { name: string; email: string; topic: st
       status: "New", createdAt: new Date().toISOString(),
     };
     await db().insert(t.enquiries).values({ id: en.id, status: en.status, data: en });
+    sendMailLater({
+      to: shopInbox(),
+      replyTo: en.email,
+      subject: `New enquiry (${en.topic}) from ${en.name}`,
+      text: `From: ${en.name} <${en.email}>\nTopic: ${en.topic}\n\n${en.message}\n\nReply to this email to answer ${en.name.split(" ")[0]} directly.`,
+    });
     return null;
   });
 }
@@ -281,22 +328,23 @@ export async function addPreBooking(input: PreBookPayload) {
     await db().insert(t.prebookings).values({ id: p.id, type: p.type, email: p.email, status: p.status, data: p });
 
     const lines = books.map((b) => `  • ${b.title}${b.author ? ` by ${b.author}` : ""} × ${b.qty}`).join("\n");
-    console.log(`\n📧 [mock email to shop]
-To: ${site.email}
-Subject: New ${p.type} pre-book ${p.id}: ${joinTitles(books)}
-
+    sendMailLater(
+      {
+        to: shopInbox(),
+        replyTo: mail,
+        subject: `New ${p.type} pre-book ${p.id}: ${joinTitles(books)}`,
+        text: `Type: ${p.type === "featured" ? "Featured book" : "General request"}
 Name: ${name}
 Email: ${mail}
 Phone: ${phone || "-"}
 Books:
 ${lines}
-Notes: ${notes ?? "-"}
-`);
-    console.log(`📧 [mock email to customer]
-To: ${mail}
-Subject: We've received your pre-booking (${p.id})
-
-Hi ${name.split(" ")[0]},
+Notes: ${notes ?? "-"}`,
+      },
+      {
+        to: mail,
+        subject: `We've received your pre-booking (${p.id})`,
+        text: `Hi ${name.split(" ")[0]},
 
 Thank you! Your pre-booking for ${joinTitles(books)} has been received:
 ${lines}
@@ -304,8 +352,9 @@ ${lines}
 We'll contact you at ${mail} when it's ready.
 
 With love from our shelves,
-Tales by Anju
-`);
+Tales by Anju`,
+      }
+    );
     return { id: p.id, createdAt: p.createdAt };
   });
 }

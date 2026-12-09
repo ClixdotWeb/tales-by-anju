@@ -126,8 +126,6 @@ export default function CheckoutPage() {
       return toast(res, { tone: "error" });
     }
     const order: Order = res;
-    // Mock confirmation email (logged by the API route; wire to Resend/SendGrid in production)
-    fetch("/api/order-confirmation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(order) }).catch(() => {});
     clearCart();
     router.push(`/checkout/success?id=${order.id}`);
   };

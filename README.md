@@ -38,7 +38,7 @@ Requires Node 18.18 or newer (tested on Node 24). The first build downloads Goog
 - **Product card:** 3D cover with spine and page edges, pointer tilt, back cover shown on hover, badges (discount, New, Signed, Pre-order, Out of stock), wishlist, quick view, compare, quantity stepper and add to cart.
 - **Shop:** filters for category, author, language, format, a dual price slider, availability, rating and offers. Also sorting, grid/list view, active-filter chips with "Clear all", load more, skeleton loaders, an empty state, a filter drawer on mobile, and filters synced to the URL so filtered views can be shared.
 - **Product page:** cover gallery with thumbnails and zoom; tabs for Description, Details, Reviews (with a write-a-review form) and Shipping; a delivery estimate by pincode, UK postcode or country; Buy now; Order on WhatsApp; share; frequently bought together; more by this author; related books; recently viewed; a sticky add-to-cart bar on mobile. Includes JSON-LD `Book` + `Product` data.
-- **Cart and checkout:** free-shipping progress bar, coupons, order notes, shipping rates by country, payment by card, UPI, Razorpay or cash on delivery (test mode only), validation, a confirmation page, and a mock confirmation email logged by `/api/order-confirmation`.
+- **Cart and checkout:** free-shipping progress bar, coupons, order notes, shipping rates by country, payment by card, UPI, Razorpay or cash on delivery (test mode only), validation, a confirmation page, and order confirmation emails (see Email below).
 - **Motion:** Lenis smooth scroll (duration 1.1, ease-out expo; paused while modals are open; off on touch devices and for reduced motion), fade-up reveals staggered 80 ms apart, hero parallax, drag/swipe carousels with scroll-snap, route fades, and `prefers-reduced-motion` support throughout.
 - **Accessibility:** skip link, focus rings, focus-trapped dialogs that close on Escape, ARIA labels, AA colour contrast, semantic landmarks, and `lang="ml"` on Malayalam text.
 
@@ -77,7 +77,7 @@ These parts run entirely in the browser (localStorage) so the site works with no
 | Auth | Users stored in localStorage; Google is mocked | NextAuth/Auth.js or Supabase Auth with Google OAuth |
 | Orders and admin edits | Saved in this browser only; the admin route is protected client-side only | Supabase/Postgres (or Firebase) tables for `books`, `orders`, `users`, plus server-side role checks on `/admin` |
 | Books added in admin | Visible in Shop and on their product page in the same browser only | Insert into the database; the product page reads from it |
-| Confirmation email | Logged to the server console | Resend / SendGrid in `src/app/api/order-confirmation/route.ts` |
+| Emails | Sent through Brevo SMTP once `SMTP_*` and `MAIL_FROM` are set; otherwise logged to the server console | Set the env vars (see Email below) |
 | Currency | Display conversion at fixed rates; orders are charged in INR | Live FX rates, or Razorpay international payments |
 
 ## Quality checks run
@@ -106,3 +106,24 @@ node scripts/record-tutorial.mjs
 
 The script uses its own sample data, so it doesn't touch real orders. Chapter times are read back from
 coloured markers in the recorded video, so they line up exactly.
+
+## Email
+
+The site sends these emails through SMTP (`src/lib/server/mail.ts`):
+
+- **Orders:** a confirmation to the customer and a new-order notice to the shop.
+- **Pre-books:** a confirmation to the customer and a notice to the shop, for both featured and general requests.
+- **Contact form:** a notice to the shop. Its Reply-To is the customer, so you can answer straight from your inbox.
+
+To turn sending on, set these in `.env.local` (locally) or in Coolify's environment variables:
+
+| Variable | Value |
+|---|---|
+| `SMTP_HOST` | `smtp-relay.brevo.com` |
+| `SMTP_PORT` | `587` |
+| `SMTP_USER` | The **Login** on Brevo → Settings → SMTP & API |
+| `SMTP_PASS` | An **SMTP key** from the same page (secret; never commit it) |
+| `MAIL_FROM` | For example `Tales by Anju <hello@your-domain.com>`. The address must be verified in Brevo → Senders, domains, IPs. |
+| `SHOP_EMAIL` | The inbox that receives the shop notices |
+
+Until all four of `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` are set, emails are only logged to the server console. A failed email is logged and never blocks the order or form that triggered it.
