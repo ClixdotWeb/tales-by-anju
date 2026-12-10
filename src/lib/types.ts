@@ -77,10 +77,14 @@ export interface Order {
   address: Omit<Address, "id">;
   status: OrderStatus;
   notes?: string;
+  /** Set by the checkout page so a double submit returns the first order instead of creating a second. */
+  requestId?: string;
 }
 
 export interface User {
   name: string;
   email: string;
   role: "customer" | "admin";
+  /** Has confirmed their email address (accounts only; orders stay hidden until then). */
+  verified?: boolean;
 }

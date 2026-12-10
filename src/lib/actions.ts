@@ -7,20 +7,24 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { revalidateTag } from "next/cache";
-import { and, eq, inArray, ne } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./server/db";
 import * as t from "./server/schema";
-import { UserError, createSession, destroySession, getCurrentUser, rateLimit, requireAdmin, requireUser } from "./server/auth";
+import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
+import { cleanPaymentMethod, randomId } from "./payment";
 import { hashPassword, verifyPassword } from "./server/password";
 import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, type AdminState } from "./server/data";
-import { storeImage } from "./server/uploads";
+import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
-import { EMAIL_RE, isPhone, joinTitles, type PreBookPayload } from "./prebook";
-import { site } from "./site";
+import {
+  enquiryCustomerEmail, enquiryShopEmail, orderEmail, orderShopEmail, prebookCustomerEmail, prebookShopEmail,
+  prebookStatusEmail, resetEmail, returnEmail, returnShopEmail, verifyEmail, welcomeEmail,
+} from "./server/emailTemplates";
+import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
   DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, couponDiscount, shippingMethods, stockStatus,
-  type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
+  PREBOOK_STATUSES, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
 
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
@@ -53,18 +57,30 @@ const int = (v: unknown, field: string, min = 0, max = 10_000_000) => {
   if (!Number.isFinite(n) || n < min || n > max) throw new UserError(`${field} must be a number from ${min} to ${max}.`);
   return n;
 };
-const newId = (prefix: string) => prefix + Date.now().toString(36).toUpperCase().slice(-6) + crypto.randomInt(10, 99);
+const newId = (prefix: string) => randomId(prefix, crypto.randomBytes(8));
+/** Compared against when the email is unknown, so "no such account" takes as long as "wrong password". */
+const DUMMY_HASH = "$2b$11$eCvNIHc2F6hfaH.VjYPKuuOetZqD7EOHyUlB.8k3RfvuRCsk2QHKe";
+const dbCode = (e: unknown) => (e as { code?: string; cause?: { code?: string } })?.code ?? (e as { cause?: { code?: string } })?.cause?.code;
 const refresh = () => revalidateTag(STORE_TAG);
 
 /* ================= Accounts ================= */
+const publicUser = (u: { name: string; email: string; role: "customer" | "admin"; emailVerifiedAt: Date | null }): User => ({ name: u.name, email: u.email, role: u.role, verified: !!u.emailVerifiedAt });
+
+async function sendVerification(u: { id: number; name: string; email: string }, welcome = false) {
+  const link = emailLink("/verify-email", await issueEmailToken(u.id, "verify", u.email));
+  sendMailLater({ to: u.email, ...(welcome ? welcomeEmail(u, link) : verifyEmail(u, link)) });
+}
+
 export async function login(input: { email: string; password: string }) {
   return act<User>(async () => {
     const e = email(input.email);
-    await rateLimit(`login:${e}`);
+    await rateLimit("login-ip", 30);
+    rateLimitAll(`login:${e}`, 10);
     const [u] = await db().select().from(t.users).where(eq(t.users.email, e)).limit(1);
-    if (!u || !(await verifyPassword(String(input.password ?? ""), u.passwordHash))) throw new UserError("Email or password is incorrect.");
+    const good = await verifyPassword(String(input.password ?? ""), u?.passwordHash ?? DUMMY_HASH);
+    if (!u || !good) throw new UserError("Email or password is incorrect.");
     await createSession(u.id);
-    return { name: u.name, email: u.email, role: u.role };
+    return publicUser(u);
   });
 }
 
@@ -72,13 +88,14 @@ export async function register(input: { name: string; email: string; password: s
   return act<User>(async () => {
     const name = str(input.name, "Name", { min: 2, max: 80 });
     const e = email(input.email);
-    const password = str(input.password, "Password", { min: 8, max: 200 });
+    const password = str(input.password, "Password", { min: 8, max: 72 });
     await rateLimit("register", 10, 60 * 60_000);
     const exists = await db().select({ id: t.users.id }).from(t.users).where(eq(t.users.email, e)).limit(1);
     if (exists.length) throw new UserError("An account with this email already exists. Try logging in.");
     const [u] = await db().insert(t.users).values({ name, email: e, passwordHash: await hashPassword(password), role: "customer" }).returning();
     await createSession(u.id);
-    return { name: u.name, email: u.email, role: u.role };
+    await sendVerification(u, true);
+    return publicUser(u);
   });
 }
 
@@ -89,25 +106,87 @@ export async function logout() {
   });
 }
 
+/** Sends the "confirm your email" link again. */
+export async function resendVerification() {
+  return act(async () => {
+    const me = await requireUser();
+    if (me.verified) return null;
+    await rateLimit("resend", 5, 60 * 60_000);
+    rateLimitAll(`resend:${me.id}`, 5, 60 * 60_000);
+    await sendVerification(me);
+    return null;
+  });
+}
+
+/** Always answers the same, so it can't be used to find out who has an account. */
+export async function requestPasswordReset(input: { email: string }) {
+  return act(async () => {
+    const e = email(input.email);
+    await rateLimit("reset", 5, 60 * 60_000);
+    rateLimitAll(`reset:${e}`, 3, 60 * 60_000);
+    const [u] = await db().select().from(t.users).where(eq(t.users.email, e)).limit(1);
+    if (u) sendMailLater({ to: u.email, ...resetEmail(u, emailLink("/reset-password", await issueEmailToken(u.id, "reset", u.email))) });
+    return null;
+  });
+}
+
+/** Sets a new password from an emailed link, signs every old session out, and signs the person in. */
+export async function resetPassword(input: { token: string; password: string }) {
+  return act<User>(async () => {
+    await rateLimit("reset-use", 10, 60 * 60_000);
+    const password = str(input.password, "Password", { min: 8, max: 72 });
+    const tok = await findEmailToken(String(input.token ?? ""), "reset");
+    if (!tok) throw new UserError("This link has expired or was already used. Please ask for a new one.");
+    const [u] = await db().update(t.users)
+      .set({ passwordHash: await hashPassword(password), emailVerifiedAt: sql`coalesce(${t.users.emailVerifiedAt}, now())` })
+      .where(and(eq(t.users.id, tok.userId), eq(t.users.email, tok.email))).returning();
+    if (!u) throw new UserError("This link has expired or was already used. Please ask for a new one.");
+    await db().delete(t.emailTokens).where(eq(t.emailTokens.userId, u.id));
+    await db().delete(t.sessions).where(eq(t.sessions.userId, u.id));
+    await createSession(u.id);
+    return publicUser(u);
+  });
+}
+
 export async function updateAccount(input: { name?: string; email?: string; password?: string; currentPassword?: string }) {
   return act<User>(async () => {
     const me = await requireUser();
     const patch: Partial<typeof t.users.$inferInsert> = {};
     if (input.name !== undefined) patch.name = str(input.name, "Name", { min: 2, max: 80 });
-    if (input.email !== undefined && input.email.trim().toLowerCase() !== me.email) {
-      const e = email(input.email);
-      const taken = await db().select({ id: t.users.id }).from(t.users).where(and(eq(t.users.email, e), ne(t.users.id, me.id))).limit(1);
+    const newEmail = input.email !== undefined && input.email.trim().toLowerCase() !== me.email ? email(input.email) : null;
+    // Changing the login email or the password needs the current password, so a stolen session isn't enough to take over.
+    if (newEmail || input.password) {
+      await rateLimit(`account:${me.id}`, 10);
+      const [row] = await db().select({ h: t.users.passwordHash }).from(t.users).where(eq(t.users.id, me.id)).limit(1);
+      if (!row || !(await verifyPassword(String(input.currentPassword ?? ""), row.h))) throw new UserError("Your current password is not correct.");
+    }
+    if (newEmail) {
+      const taken = await db().select({ id: t.users.id }).from(t.users).where(and(eq(t.users.email, newEmail), ne(t.users.id, me.id))).limit(1);
       if (taken.length) throw new UserError("Another account already uses that email.");
-      patch.email = e;
+      patch.email = newEmail;
+      patch.emailVerifiedAt = null;
     }
     if (input.password) {
-      patch.passwordHash = await hashPassword(str(input.password, "New password", { min: 8, max: 200 }));
+      patch.passwordHash = await hashPassword(str(input.password, "New password", { min: 8, max: 72 }));
       // Log out every other device when the password changes.
       await db().delete(t.sessions).where(eq(t.sessions.userId, me.id));
       await createSession(me.id);
     }
     const [u] = await db().update(t.users).set(patch).where(eq(t.users.id, me.id)).returning();
-    return { name: u.name, email: u.email, role: u.role };
+    if (newEmail) await sendVerification(u);
+    return publicUser(u);
+  });
+}
+
+/** Newsletter sign-up. Answers the same whether or not the address was already on the list. */
+export async function subscribeNewsletter(input: { email: string; source?: string; website?: string }) {
+  return act(async () => {
+    if (input?.website) return null; // hidden field only bots fill in
+    await rateLimit("newsletter", 10, 60 * 60_000);
+    const e = email(input.email);
+    const source = ["footer", "home", "checkout"].includes(String(input.source)) ? String(input.source) : "site";
+    await db().insert(t.subscribers).values({ email: e, source }).onConflictDoUpdate({ target: t.subscribers.email, set: { unsubscribedAt: null } });
+    return null;
   });
 }
 
@@ -122,6 +201,8 @@ export async function loadAdmin() {
 export async function loadMine() {
   return act(async () => {
     const me = await requireUser();
+    // Orders are matched by email address, so an account only sees them once it has proved the address is its own.
+    if (!me.verified) return { orders: [], returns: [] };
     return loadCustomerState(me.email);
   });
 }
@@ -133,7 +214,7 @@ export async function getOrder(id: string) {
     if (!row) return null;
     const me = await getCurrentUser();
     const justPlaced = (await cookies()).get("tba_last_order")?.value === row.id;
-    if (!justPlaced && me?.role !== "admin" && me?.email !== row.email) return null;
+    if (!justPlaced && me?.role !== "admin" && !(me?.verified && me.email === row.email)) return null;
     return { ...row.data, status: row.status };
   });
 }
@@ -148,6 +229,10 @@ export type PlaceOrderInput = {
   paymentMethod: string;
   address: Omit<Address, "id">;
   notes?: string;
+  /** Made once per checkout page; sending the same order twice returns the first one instead of creating a second. */
+  requestId?: string;
+  /** The (unticked by default) "email me about new arrivals" box. */
+  newsletter?: boolean;
 };
 
 /** Creates the order with prices, discounts, shipping and stock all checked against the database. */
@@ -159,6 +244,16 @@ export async function placeOrder(input: PlaceOrderInput) {
     for (const it of Array.isArray(input.items) ? input.items : []) want.set(String(it.id), (want.get(String(it.id)) ?? 0) + int(it.qty, "Quantity", 1, 99));
     if (!want.size) throw new UserError("Your cart is empty.");
 
+    const paymentMethod = cleanPaymentMethod(input.paymentMethod);
+    if (!paymentMethod) throw new UserError("Please choose one of the available payment methods.");
+    const requestId = typeof input.requestId === "string" && /^[A-Za-z0-9-]{16,64}$/.test(input.requestId) ? input.requestId : undefined;
+    const findByRequest = async () => {
+      if (!requestId) return null;
+      const [r] = await db().select().from(t.orders).where(sql`${t.orders.data}->>'requestId' = ${requestId}`).limit(1);
+      return r && r.email === e ? ({ ...r.data, status: r.status } as Order) : null;
+    };
+    const again = await findByRequest();
+    if (again) return again;
     const a = input.address ?? ({} as PlaceOrderInput["address"]);
     const address = {
       name: str(a.name, "Name", { min: 2, max: 100 }), phone: str(a.phone, "Phone", { min: 8, max: 20 }),
@@ -171,7 +266,9 @@ export async function placeOrder(input: PlaceOrderInput) {
       getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
     ]);
 
-    const order = await db().transaction(async (tx) => {
+    let order: Order;
+    try {
+    order = await db().transaction(async (tx) => {
       const rows = await tx.select().from(t.books).where(and(eq(t.books.deleted, false), inArray(t.books.id, [...want.keys()]))).for("update");
       const lines = [...want].map(([id, qty]) => {
         const row = rows.find((r) => r.id === id);
@@ -200,11 +297,12 @@ export async function placeOrder(input: PlaceOrderInput) {
         subtotal, discount, shipping,
         total: Math.max(0, subtotal - discount + shipping),
         currency: "INR",
-        paymentMethod: str(input.paymentMethod, "Payment method", { min: 2, max: 80 }),
+        paymentMethod,
         shippingMethod: allDigital ? "Digital delivery" : `${method.label} (${method.eta})`,
         address,
         status: "Placed",
         notes: str(input.notes, "Note", { max: 1000 }) || undefined,
+        requestId,
       };
       await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o });
       for (const l of lines) {
@@ -214,47 +312,19 @@ export async function placeOrder(input: PlaceOrderInput) {
       }
       return o;
     });
+    } catch (err) {
+      // Two identical submits at the same moment: the second hits the unique request id and gets the first order back.
+      const dup = dbCode(err) === "23505" ? await findByRequest() : null;
+      if (!dup) throw err;
+      return dup;
+    }
 
-    (await cookies()).set("tba_last_order", order.id, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 86_400 });
-    const items = order.items.map((i) => `  • ${i.title} × ${i.qty}: ₹${i.price * i.qty}`).join("\n");
-    const totals = [`Subtotal: ₹${order.subtotal}`, order.discount ? `Discount: -₹${order.discount}` : "", `Shipping: ₹${order.shipping}`, `Total: ₹${order.total}`].filter(Boolean).join("\n");
-    const ship = [order.address.name, order.address.line1, order.address.line2, [order.address.city, order.address.state, order.address.postcode].filter(Boolean).join(", "), order.address.country].filter(Boolean).join("\n");
+    (await cookies()).set("tba_last_order", order.id, { httpOnly: true, sameSite: "lax", secure: await isHttps(), path: "/", maxAge: 86_400 });
+    if (input.newsletter === true)
+      void db().insert(t.subscribers).values({ email: e, source: "checkout" }).onConflictDoNothing().catch((err) => console.error("[newsletter]", (err as Error).message));
     sendMailLater(
-      {
-        to: order.email,
-        subject: `Your Tales by Anju order ${order.id} is confirmed`,
-        text: `Hi ${order.address.name.split(" ")[0]},
-
-Thank you for your order! Here's what's on its way:
-${items}
-
-${totals}
-Delivery: ${order.shippingMethod}
-
-Shipping to:
-${ship}
-
-Track your order: ${site.url}/account
-
-With love from our shelves,
-Tales by Anju`,
-      },
-      {
-        to: shopInbox(),
-        replyTo: order.email,
-        subject: `New order ${order.id}: ₹${order.total}`,
-        text: `Order ${order.id}
-Customer: ${order.address.name} <${order.email}>, ${order.address.phone}
-Payment: ${order.paymentMethod}
-
-${items}
-
-${totals}
-Delivery: ${order.shippingMethod}
-
-${ship}
-${order.notes ? `\nNote: ${order.notes}` : ""}`,
-      }
+      { to: order.email, ...orderEmail("Placed", order) },
+      { to: shopInbox(), replyTo: order.email, ...orderShopEmail(order) }
     );
     refresh();
     return order;
@@ -291,19 +361,17 @@ export async function addEnquiry(input: { name: string; email: string; topic: st
       status: "New", createdAt: new Date().toISOString(),
     };
     await db().insert(t.enquiries).values({ id: en.id, status: en.status, data: en });
-    sendMailLater({
-      to: shopInbox(),
-      replyTo: en.email,
-      subject: `New enquiry (${en.topic}) from ${en.name}`,
-      text: `From: ${en.name} <${en.email}>\nTopic: ${en.topic}\n\n${en.message}\n\nReply to this email to answer ${en.name.split(" ")[0]} directly.`,
-    });
+    sendMailLater(
+      { to: shopInbox(), replyTo: en.email, ...enquiryShopEmail(en) },
+      { to: en.email, ...enquiryCustomerEmail(en) }
+    );
     return null;
   });
 }
 
 /**
  * A pre-book request: "featured" (a featured book card) or "general" (the Pre-book Your Favorites form).
- * Saved for the admin; the confirmation emails are mocked (logged to the server console) for now.
+ * Saved for the admin; the customer and the shop are both emailed.
  */
 export async function addPreBooking(input: PreBookPayload) {
   return act<{ id: string; createdAt: string }>(async () => {
@@ -327,33 +395,9 @@ export async function addPreBooking(input: PreBookPayload) {
     };
     await db().insert(t.prebookings).values({ id: p.id, type: p.type, email: p.email, status: p.status, data: p });
 
-    const lines = books.map((b) => `  • ${b.title}${b.author ? ` by ${b.author}` : ""} × ${b.qty}`).join("\n");
     sendMailLater(
-      {
-        to: shopInbox(),
-        replyTo: mail,
-        subject: `New ${p.type} pre-book ${p.id}: ${joinTitles(books)}`,
-        text: `Type: ${p.type === "featured" ? "Featured book" : "General request"}
-Name: ${name}
-Email: ${mail}
-Phone: ${phone || "-"}
-Books:
-${lines}
-Notes: ${notes ?? "-"}`,
-      },
-      {
-        to: mail,
-        subject: `We've received your pre-booking (${p.id})`,
-        text: `Hi ${name.split(" ")[0]},
-
-Thank you! Your pre-booking for ${joinTitles(books)} has been received:
-${lines}
-
-We'll contact you at ${mail} when it's ready.
-
-With love from our shelves,
-Tales by Anju`,
-      }
+      { to: shopInbox(), replyTo: mail, ...prebookShopEmail(p) },
+      { to: mail, ...prebookCustomerEmail(p) }
     );
     return { id: p.id, createdAt: p.createdAt };
   });
@@ -361,7 +405,7 @@ Tales by Anju`,
 
 export async function requestReturn(input: { orderId: string; reason: string }) {
   return act<ReturnRequest>(async () => {
-    const me = await requireUser();
+    const me = await requireVerifiedUser();
     const [o] = await db().select().from(t.orders).where(eq(t.orders.id, String(input.orderId))).limit(1);
     if (!o || o.email !== me.email) throw new UserError("We couldn't find that order on your account.");
     if (o.status !== "Delivered") throw new UserError("Returns can be requested once the order is delivered.");
@@ -369,38 +413,92 @@ export async function requestReturn(input: { orderId: string; reason: string }) 
     if (dup.length) throw new UserError("A return has already been requested for this order.");
     const r: ReturnRequest = { id: newId("RET-"), orderId: o.id, email: o.email, reason: str(input.reason, "Reason", { min: 5, max: 1000 }), status: "Requested", createdAt: new Date().toISOString() };
     await db().insert(t.returns).values({ id: r.id, orderId: r.orderId, email: r.email, status: r.status, data: r });
+    sendMailLater(
+      { to: r.email, ...returnEmail("Requested", r, o.data.address?.name) },
+      { to: shopInbox(), replyTo: r.email, ...returnShopEmail(r) }
+    );
     return r;
   });
+}
+
+/* ================= Admin: images ================= */
+/**
+ * After an image is replaced or its book/category is deleted, removes it from Cloudinary (or local
+ * storage), unless another live book or category still uses the same file. Runs in the background
+ * and never fails the admin action that triggered it.
+ */
+function removeUnusedImages(...urls: (string | undefined | null)[]) {
+  const owned = [...new Set(urls.filter((u): u is string => !!u && !!ownedUpload(u)))];
+  if (!owned.length) return;
+  void (async () => {
+    for (const url of owned) {
+      try {
+        const needle = `%${url}%`;
+        const [b] = await db().select({ id: t.books.id }).from(t.books).where(and(eq(t.books.deleted, false), sql`${t.books.data}::text like ${needle}`)).limit(1);
+        const [c] = await db().select({ s: t.categories.slug }).from(t.categories).where(sql`${t.categories.data}::text like ${needle}`).limit(1);
+        if (b || c) continue;
+        await deleteImage(url);
+      } catch (e) {
+        console.error(`[images] could not check ${url}:`, (e as Error).message);
+      }
+    }
+  })();
 }
 
 /* ================= Admin: books ================= */
 const BOOK_TEXT = ["title", "titleEn", "author", "authorSlug", "category", "description", "descriptionMl", "publisher", "publishedAt", "releaseDate", "isbn"] as const;
 const BOOK_NUM = ["price", "compareAt", "rating", "reviewCount", "stock", "pages", "sold", "coverRatio"] as const;
 
+/** Image addresses must be a site path or an https link, never something like javascript:. */
+function imageUrl(v: string | undefined) {
+  if (v === undefined || v === "") return undefined;
+  if (!/^(\/[\w./-]+|https:\/\/[^\s"'<>]+)$/.test(v) || v.includes("..")) throw new UserError("That image address isn't valid.");
+  return v;
+}
+
 async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
   const out: Partial<Book> = {};
   for (const k of BOOK_TEXT) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : String(p[k]).slice(0, k.startsWith("description") ? 10_000 : 300);
-  for (const k of BOOK_NUM) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : Math.max(0, Number(p[k]) || 0);
+  const LIMITS: Record<(typeof BOOK_NUM)[number], [number, number]> = { price: [1, 1_000_000], compareAt: [0, 1_000_000], rating: [0, 5], reviewCount: [0, 1_000_000], stock: [0, 1_000_000], pages: [0, 100_000], sold: [0, 10_000_000], coverRatio: [0.2, 5] };
+  for (const k of BOOK_NUM) if (k in p) {
+    if (p[k] == null) { (out as Record<string, unknown>)[k] = null; continue; }
+    const n = Number(p[k]);
+    const [lo, hi] = LIMITS[k];
+    if (!Number.isFinite(n)) throw new UserError(`${k} must be a number.`);
+    if (k === "price" && n < 1) throw new UserError("Price must be at least ₹1.");
+    const v = Math.min(hi, Math.max(lo, n));
+    (out as Record<string, unknown>)[k] = ["rating", "coverRatio"].includes(k) ? v : Math.round(v);
+  }
   if (p.language && ["Malayalam", "English", "Hindi"].includes(p.language)) out.language = p.language;
   if (p.format && ["Paperback", "Hardcover", "eBook"].includes(p.format)) out.format = p.format;
   if (p.status && ["in_stock", "preorder", "out_of_stock"].includes(p.status)) out.status = p.status;
   if (typeof p.isNew === "boolean") out.isNew = p.isNew;
   if (typeof p.signed === "boolean") out.signed = p.signed;
-  if (Array.isArray(p.tags)) out.tags = p.tags.map(String).slice(0, 20);
-  if ("cover" in p) out.cover = (await storeImage(p.cover)) ?? undefined;
-  if ("backCover" in p) out.backCover = (await storeImage(p.backCover)) ?? undefined;
+  if (Array.isArray(p.tags)) out.tags = p.tags.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 40)).filter(Boolean).slice(0, 20);
+  if ("cover" in p) out.cover = imageUrl((await storeImage(p.cover)) ?? undefined);
+  if ("backCover" in p) out.backCover = imageUrl((await storeImage(p.backCover)) ?? undefined);
   return out;
 }
 
 export async function patchBook(id: string, patch: Partial<Book> & { deleted?: boolean }) {
   return act<Book>(async () => {
     await requireAdmin();
-    const [row] = await db().select().from(t.books).where(eq(t.books.id, id)).limit(1);
-    if (!row) throw new UserError("That book no longer exists.");
-    const clean = await cleanBookPatch(patch);
-    const data = { ...row.data, ...clean } as Book;
-    if (clean.stock !== undefined && clean.status === undefined) data.status = stockStatus(row.data, data.stock);
-    await db().update(t.books).set({ data, deleted: patch.deleted === true ? true : row.deleted, updatedAt: new Date() }).where(eq(t.books.id, id));
+    const clean = await cleanBookPatch(patch); // uploads happen before the row is locked
+    // Locked like placeOrder, so an edit made while someone is buying can't overwrite the stock that order just took.
+    const { row, data, deleted } = await db().transaction(async (tx) => {
+      const [row] = await tx.select().from(t.books).where(eq(t.books.id, id)).for("update").limit(1);
+      if (!row) throw new UserError("That book no longer exists.");
+      const data = { ...row.data, ...clean } as Book;
+      if (clean.stock !== undefined && clean.status === undefined) data.status = stockStatus(row.data, data.stock);
+      const deleted = patch.deleted === true ? true : row.deleted;
+      await tx.update(t.books).set({ data, deleted, updatedAt: new Date() }).where(eq(t.books.id, id));
+      return { row, data, deleted };
+    });
+    // Book deleted: drop both covers. Cover replaced or removed: drop the old one.
+    removeUnusedImages(
+      deleted || row.data.cover !== data.cover ? row.data.cover : null,
+      deleted || row.data.backCover !== data.backCover ? row.data.backCover : null
+    );
     refresh();
     return data;
   });
@@ -452,6 +550,7 @@ export async function updateCategory(slug: string, patch: Partial<Category>) {
     if (!row) throw new UserError("That category no longer exists.");
     const data = { ...row.data, ...(await cleanCategory(patch)) };
     await db().update(t.categories).set({ data }).where(eq(t.categories.slug, slug));
+    if (row.data.image !== data.image) removeUnusedImages(row.data.image);
     refresh();
     return data;
   });
@@ -462,7 +561,8 @@ export async function deleteCategory(slug: string) {
     await requireAdmin();
     const used = await db().select({ data: t.books.data }).from(t.books).where(eq(t.books.deleted, false));
     if (used.some((b) => b.data.category === slug)) throw new UserError("Move this category's books to another category first.");
-    await db().delete(t.categories).where(eq(t.categories.slug, slug));
+    const [row] = await db().delete(t.categories).where(eq(t.categories.slug, slug)).returning();
+    if (row) removeUnusedImages(row.data.image);
     refresh();
     return null;
   });
@@ -524,11 +624,16 @@ export async function setContent(c: SiteContent) {
 
 /* ================= Admin: orders, returns, enquiries, reviews ================= */
 const ORDER_STATUSES: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"];
+function orderStatusEmail(o: Order, status: OrderStatus) {
+  if (status !== "Shipped" && status !== "Delivered" && status !== "Cancelled") return null;
+  return { to: o.email, ...orderEmail(status, { ...o, status }) };
+}
+
 export async function setOrderStatus(id: string, status: OrderStatus) {
   return act(async () => {
     await requireAdmin();
     if (!ORDER_STATUSES.includes(status)) throw new UserError("Unknown status.");
-    await db().transaction(async (tx) => {
+    const prev = await db().transaction(async (tx) => {
       const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update").limit(1);
       if (!o) throw new UserError("That order no longer exists.");
       // Cancelling puts the books back on the shelf; un-cancelling takes them off again.
@@ -542,7 +647,13 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
         }
       }
       await tx.update(t.orders).set({ status, data: { ...o.data, status } }).where(eq(t.orders.id, id));
+      return o;
     });
+    // Tell the customer when their order ships or arrives (only when the status actually changes).
+    if (prev.status !== status) {
+      const mail = orderStatusEmail(prev.data, status);
+      if (mail) sendMailLater(mail);
+    }
     refresh();
     return null;
   });
@@ -555,6 +666,10 @@ export async function setReturnStatus(id: string, status: ReturnStatus) {
     const [r] = await db().select().from(t.returns).where(eq(t.returns.id, id)).limit(1);
     if (!r) throw new UserError("That return no longer exists.");
     await db().update(t.returns).set({ status, data: { ...r.data, status } }).where(eq(t.returns.id, id));
+    if (r.status !== status && (status === "Approved" || status === "Rejected")) {
+      const [o] = await db().select({ data: t.orders.data }).from(t.orders).where(eq(t.orders.id, r.orderId)).limit(1);
+      sendMailLater({ to: r.email, ...returnEmail(status, { ...r.data, status }, o?.data.address?.name) });
+    }
     return null;
   });
 }
@@ -578,7 +693,7 @@ export async function deleteEnquiry(id: string) {
   });
 }
 
-const PB_STATUSES: PreBookStatus[] = ["New", "Contacted", "Fulfilled", "Cancelled"];
+const PB_STATUSES: readonly PreBookStatus[] = PREBOOK_STATUSES;
 export async function setPreBookingStatus(id: string, status: PreBookStatus) {
   return act(async () => {
     await requireAdmin();
@@ -586,6 +701,10 @@ export async function setPreBookingStatus(id: string, status: PreBookStatus) {
     const [p] = await db().select().from(t.prebookings).where(eq(t.prebookings.id, id)).limit(1);
     if (!p) throw new UserError("That pre-book request no longer exists.");
     await db().update(t.prebookings).set({ status, data: { ...p.data, status } }).where(eq(t.prebookings.id, id));
+    if (p.status !== status) {
+      const mail = prebookStatusEmail({ ...p.data, status }, status);
+      if (mail) sendMailLater({ to: p.data.email, ...mail });
+    }
     return null;
   });
 }

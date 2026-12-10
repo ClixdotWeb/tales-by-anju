@@ -1,5 +1,6 @@
 "use client";
 
+import VerifyBanner from "@/components/VerifyBanner";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -150,6 +151,7 @@ export default function AccountPage() {
   return (
     <>
       <PageHero title={`Hello, ${user.name.split(" ")[0]}`} eyebrow="My account" crumbs={[{ label: "Account" }]}>{user.email}</PageHero>
+      <VerifyBanner />
       <div className="container grid gap-8 py-10 lg:grid-cols-[240px_1fr]">
         <nav aria-label="Account" className="flex gap-2 lg:flex-col">
           {([["orders", `Orders (${mine.length})`], ["addresses", "Addresses"]] as const).map(([k, l]) => (

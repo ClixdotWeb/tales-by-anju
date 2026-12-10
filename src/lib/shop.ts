@@ -31,7 +31,8 @@ export type Enquiry = { id: string; name: string; email: string; topic: string; 
 
 /** A pre-book request. "featured" = from a featured book card, "general" = the "Pre-book Your Favorites" form. */
 export type PreBookType = "featured" | "general";
-export type PreBookStatus = "New" | "Contacted" | "Fulfilled" | "Cancelled";
+export const PREBOOK_STATUSES = ["New", "Contacted", "Arrived", "Ready to ship", "Fulfilled", "Cancelled"] as const;
+export type PreBookStatus = (typeof PREBOOK_STATUSES)[number];
 export type PreBookLine = { title: string; author?: string; qty: number };
 export type PreBooking = {
   id: string;

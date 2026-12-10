@@ -5,7 +5,7 @@ import { Logo } from "./Logo";
 import NewsletterForm from "./Newsletter";
 import { Facebook, Instagram, Mail, Phone, WhatsApp, Youtube } from "./Icons";
 
-const PAYMENTS = ["VISA", "Mastercard", "RuPay", "UPI", "Razorpay", "COD"];
+const PAYMENTS = ["VISA", "Mastercard", "RuPay", "UPI", "Razorpay"];
 
 export default function Footer() {
   const h = "mb-4 font-serif text-lg font-semibold text-cream";

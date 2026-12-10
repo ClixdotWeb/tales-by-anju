@@ -48,7 +48,7 @@ function Inner({ mode }: { mode: "login" | "register" }) {
           )}
           <div><label htmlFor="a-email" className="label">Email</label><input id="a-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input" /></div>
           <div>
-            <div className="flex justify-between"><label htmlFor="a-pass" className="label">Password</label>{mode === "login" && <button type="button" onClick={() => toast("Forgot your password? Message us from the Contact page and we'll reset it for you.", { tone: "info" })} className="text-xs underline">Forgot?</button>}</div>
+            <div className="flex justify-between"><label htmlFor="a-pass" className="label">Password</label>{mode === "login" && <Link href="/forgot-password" className="text-xs underline">Forgot?</Link>}</div>
             <input id="a-pass" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="input" />
           </div>
           {error && <p role="alert" className="text-sm text-[#7A2E2E]">{error}</p>}

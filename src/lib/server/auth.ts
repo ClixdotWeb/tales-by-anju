@@ -3,8 +3,10 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { and, eq, gt, lt } from "drizzle-orm";
 import { db, dbUsable } from "./db";
-import { sessions, users } from "./schema";
+import { emailTokens, sessions, users } from "./schema";
 import type { User } from "../types";
+import { site } from "../site";
+import { clientIp } from "./ip";
 
 const COOKIE = "tba_session";
 const SESSION_DAYS = 30;
@@ -13,9 +15,10 @@ const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex"
 /** A message that is safe to show to the person (everything else is logged and hidden). */
 export class UserError extends Error {}
 
-async function isHttps() {
+/** Cookies get the Secure flag when the request came in over https (via the proxy) or the site's own URL is https. */
+export async function isHttps() {
   const h = await headers();
-  return h.get("x-forwarded-proto") === "https";
+  return h.get("x-forwarded-proto") === "https" || site.url.startsWith("https://");
 }
 
 export async function createSession(userId: number) {
@@ -23,8 +26,11 @@ export async function createSession(userId: number) {
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
   await db().insert(sessions).values({ id: sha256(token), userId, expiresAt });
   (await cookies()).set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: await isHttps(), path: "/", expires: expiresAt });
-  // Housekeeping: drop expired sessions now and then.
-  if (Math.random() < 0.05) await db().delete(sessions).where(lt(sessions.expiresAt, new Date()));
+  // Housekeeping: drop expired sessions and links now and then.
+  if (Math.random() < 0.05) {
+    await db().delete(sessions).where(lt(sessions.expiresAt, new Date()));
+    await db().delete(emailTokens).where(lt(emailTokens.expiresAt, new Date()));
+  }
 }
 
 export async function destroySession() {
@@ -34,18 +40,19 @@ export async function destroySession() {
   jar.delete(COOKIE);
 }
 
-/** The signed-in person for this request, or null. Cached per request. */
-export const getCurrentUser = cache(async (): Promise<(User & { id: number }) | null> => {
+/** The signed-in person for this request, or null. Cached per request. `verified` = they have confirmed their email address. */
+export const getCurrentUser = cache(async (): Promise<(User & { id: number; verified: boolean }) | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token || !dbUsable()) return null;
   try {
     const rows = await db()
-      .select({ id: users.id, name: users.name, email: users.email, role: users.role })
+      .select({ id: users.id, name: users.name, email: users.email, role: users.role, verifiedAt: users.emailVerifiedAt })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(and(eq(sessions.id, sha256(token)), gt(sessions.expiresAt, new Date())))
       .limit(1);
-    return rows[0] ?? null;
+    const r = rows[0];
+    return r ? { id: r.id, name: r.name, email: r.email, role: r.role, verified: !!r.verifiedAt } : null;
   } catch (e) {
     console.error("[db] Couldn't check the login session:", (e as Error).message);
     return null;
@@ -58,17 +65,44 @@ export async function requireUser() {
   return u;
 }
 
+/** Like requireUser, but also needs a confirmed email, so nobody can read orders by signing up with someone else's address. */
+export async function requireVerifiedUser() {
+  const u = await requireUser();
+  if (!u.verified) throw new UserError("Please confirm your email address first. We sent you a link when you signed up.");
+  return u;
+}
+
 export async function requireAdmin() {
   const u = await getCurrentUser();
   if (!u || u.role !== "admin") throw new UserError("Only the shop admin can do that. Please log in again.");
   return u;
 }
 
-/* ---------- simple in-memory rate limit for login / sign-up ---------- */
+/* ---------- one-time email links (confirm address, reset password) ---------- */
+const TOKEN_HOURS = { verify: 48, reset: 1 } as const;
+
+/** Creates a link token, stores only its hash, and returns the secret to put in the email. */
+export async function issueEmailToken(userId: number, kind: "verify" | "reset", email: string) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  await db().delete(emailTokens).where(and(eq(emailTokens.userId, userId), eq(emailTokens.kind, kind)));
+  await db().insert(emailTokens).values({ id: sha256(token), userId, kind, email, expiresAt: new Date(Date.now() + TOKEN_HOURS[kind] * 3_600_000) });
+  return token;
+}
+
+/** Looks a link token up (without using it up). Null when unknown or expired. */
+export async function findEmailToken(token: string, kind: "verify" | "reset") {
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
+  const [row] = await db().select().from(emailTokens).where(and(eq(emailTokens.id, sha256(token)), eq(emailTokens.kind, kind), gt(emailTokens.expiresAt, new Date()))).limit(1);
+  return row ?? null;
+}
+
+export const emailLink = (path: string, token: string) => `${site.url}${path}?token=${encodeURIComponent(token)}`;
+
+/* ---------- simple in-memory rate limit for login, sign-up and public forms ----------
+ * Lives in this server process: it resets on restart and is per instance. Move it to the database or
+ * Redis before running more than one instance. */
 const hits = new Map<string, { n: number; reset: number }>();
-export async function rateLimit(key: string, max = 8, windowMs = 15 * 60_000) {
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
-  const k = `${ip}|${key}`;
+function hit(k: string, max: number, windowMs: number) {
   const now = Date.now();
   const h = hits.get(k);
   if (!h || h.reset < now) {
@@ -77,5 +111,16 @@ export async function rateLimit(key: string, max = 8, windowMs = 15 * 60_000) {
     return;
   }
   h.n++;
-  if (h.n > max) throw new UserError("Too many attempts. Please wait 15 minutes and try again.");
+  if (h.n > max) throw new UserError("Too many attempts. Please wait a while and try again.");
+}
+
+/** Limits one visitor (by IP, counted from the right of X-Forwarded-For so it can't be faked) per `key`. */
+export async function rateLimit(key: string, max = 8, windowMs = 15 * 60_000) {
+  const ip = clientIp((await headers()).get("x-forwarded-for"));
+  hit(`${ip}|${key}`, max, windowMs);
+}
+
+/** Limits everybody together per `key` (for example one account's login), whatever IP they come from. */
+export function rateLimitAll(key: string, max = 10, windowMs = 15 * 60_000) {
+  hit(`all|${key}`, max, windowMs);
 }

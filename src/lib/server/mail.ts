@@ -7,7 +7,7 @@ import { site } from "../site";
  * Until they are all set, emails are only logged to the server console.
  * Sending never throws: a failed email must not fail the order or form that triggered it.
  */
-type Mail = { to: string; subject: string; text: string; replyTo?: string };
+type Mail = { to: string; subject: string; text: string; html?: string; replyTo?: string };
 
 const g = globalThis as unknown as { __tbaMail?: Transporter };
 
@@ -36,7 +36,7 @@ export async function sendMail(m: Mail): Promise<boolean> {
     return false;
   }
   try {
-    await t.sendMail({ from: process.env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text, replyTo: m.replyTo });
+    await t.sendMail({ from: process.env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text, html: m.html, replyTo: m.replyTo });
     return true;
   } catch (e) {
     console.error(`[mail] could not send "${m.subject}" to ${m.to}:`, (e as Error).message);

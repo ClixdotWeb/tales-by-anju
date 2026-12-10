@@ -10,6 +10,7 @@ import { site } from "@/lib/site";
 import { DataProvider } from "@/lib/data";
 import { getSnapshot } from "@/lib/server/data";
 import { getCurrentUser } from "@/lib/server/auth";
+import { jsonLd } from "@/lib/jsonld";
 
 // Pages read live data (books, prices, stock) from the database on each request.
 export const dynamic = "force-dynamic";
@@ -49,7 +50,7 @@ const orgLd = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [snapshot, me] = await Promise.all([getSnapshot(), getCurrentUser()]);
-  const user = me ? { name: me.name, email: me.email, role: me.role } : null;
+  const user = me ? { name: me.name, email: me.email, role: me.role, verified: me.verified } : null;
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
       <head>
@@ -73,7 +74,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </HideOnAdmin>
           </Providers>
         </DataProvider>
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(orgLd) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd(orgLd) }} />
       </body>
     </html>
   );

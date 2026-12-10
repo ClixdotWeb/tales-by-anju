@@ -31,7 +31,7 @@ export interface DataState extends InitialData {
   login: (email: string, password: string) => Promise<string | null>;
   register: (u: { name: string; email: string; password: string }) => Promise<string | null>;
   logout: () => Promise<void>;
-  updateAccount: (patch: { name?: string; email?: string; password?: string }) => Promise<string | null>;
+  updateAccount: (patch: { name?: string; email?: string; password?: string; currentPassword?: string }) => Promise<string | null>;
   loadPrivate: () => Promise<void>;
   fetchOrder: (id: string) => Promise<Order | null>;
 

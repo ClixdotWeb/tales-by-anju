@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import { byAuthor, getBook, getCategory, related } from "@/lib/books";
 import { getSnapshot } from "@/lib/server/data";
 import { site } from "@/lib/site";
-import ProductDetail, { BookNotFound } from "@/components/product/ProductDetail";
+import { cdn } from "@/lib/cdn";
+import { notFound } from "next/navigation";
+import { jsonLd as ld } from "@/lib/jsonld";
+import ProductDetail from "@/components/product/ProductDetail";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -14,7 +17,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: `${name} by ${b.author}`,
     description: b.description.slice(0, 155),
     alternates: { canonical: `/book/${b.slug}` },
-    openGraph: { type: "book", title: name, description: b.description, images: [{ url: b.cover, width: 400, height: 600, alt: `Cover of ${name}` }] },
+    openGraph: { type: "book", title: name, description: b.description, images: [{ url: cdn(b.cover, { w: 800 }), width: 800, height: 1200, alt: `Cover of ${name}` }] },
   };
 }
 
@@ -22,7 +25,7 @@ export default async function BookPage({ params }: Props) {
   const { slug } = await params;
   const { books, categories } = await getSnapshot();
   const book = getBook(books, slug);
-  if (!book) return <BookNotFound />;
+  if (!book) notFound(); // a real 404, so search engines drop unknown addresses
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -54,7 +57,7 @@ export default async function BookPage({ params }: Props) {
   return (
     <>
       <ProductDetail book={book} related={related(books, book)} byAuthor={byThisAuthor} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld(jsonLd) }} />
     </>
   );
 }

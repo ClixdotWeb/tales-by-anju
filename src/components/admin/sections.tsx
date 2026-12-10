@@ -6,7 +6,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
   DEFAULT_CONTENT, DEFAULT_SHIPPING, useCatalog, useCategories, useShop, useUI,
-  type Coupon, type EnquiryStatus, type PreBookStatus, type PreBookType, type ReturnStatus, type ShippingRates, useData,
+  PREBOOK_STATUSES, type Coupon, type EnquiryStatus, type PreBookStatus, type PreBookType, type ReturnStatus, type ShippingRates, useData,
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { formatPrice } from "@/lib/currency";
@@ -82,7 +82,7 @@ export function PaymentsSection() {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Received" value={formatPrice(received)} />
-        <Stat label="Due (cash on delivery)" value={formatPrice(due)} />
+        {due > 0 && <Stat label="Due (cash on delivery)" value={formatPrice(due)} note="older orders" />}
         {byMethod.slice(0, 2).map(([k, v]) => <Stat key={k} label={k} value={formatPrice(v.amt)} note={`${v.n} order${v.n > 1 ? "s" : ""}`} />)}
       </div>
       <Table head={["Order", "Date", "Customer", "Method", "Amount", "Payment"]}>
@@ -514,7 +514,7 @@ export function EnquiriesSection() {
 
 
 /* ================= Pre-books ================= */
-const PB_STATUSES: PreBookStatus[] = ["New", "Contacted", "Fulfilled", "Cancelled"];
+const PB_STATUSES: readonly PreBookStatus[] = PREBOOK_STATUSES;
 export function PreBooksSection() {
   const list = useData((s) => s.prebookings);
   const setStatus = useData((s) => s.setPreBookingStatus);
@@ -586,6 +586,7 @@ export function SettingsSection() {
   const [email, setEmail] = useState(user.email);
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
+  const [current, setCurrent] = useState("");
   const [err, setErr] = useState("");
 
   const save = async (e: React.FormEvent) => {
@@ -594,9 +595,10 @@ export function SettingsSection() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setErr("Enter a valid email.");
     if (pw && pw.length < 8) return setErr("New password must be at least 8 characters.");
     if (pw !== pw2) return setErr("The two passwords don\x27t match.");
-    const res = await update({ name: name.trim(), email, password: pw || undefined });
+    if ((pw || email.trim().toLowerCase() !== user.email) && !current) return setErr("Enter your current password to change your email or password.");
+    const res = await update({ name: name.trim(), email, password: pw || undefined, currentPassword: current || undefined });
     if (res) return setErr(res);
-    setErr(""); setPw(""); setPw2("");
+    setErr(""); setPw(""); setPw2(""); setCurrent("");
     toast("Admin account updated");
   };
 
@@ -609,6 +611,7 @@ export function SettingsSection() {
           <div><label htmlFor="st-name" className="label">Name</label><input id="st-name" value={name} onChange={(e) => setName(e.target.value)} className="input" /></div>
           <div><label htmlFor="st-email" className="label">Login email</label><input id="st-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input" /></div>
           <div><label htmlFor="st-pw" className="label">New password (leave empty to keep)</label><input id="st-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="input" /></div>
+          <div className="sm:col-span-2"><label htmlFor="st-cur" className="label">Current password (needed to change email or password)</label><input id="st-cur" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className="input" /></div>
           <div><label htmlFor="st-pw2" className="label">Repeat new password</label><input id="st-pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="input" /></div>
         </div>
         {err && <p role="alert" className="mt-3 text-sm text-[#7A2E2E]">{err}</p>}

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
+import { cdn } from "@/lib/cdn";
 import Overlay from "../Overlay";
 import data from "./tutorialChapters.json";
 
@@ -35,11 +36,11 @@ export default function TutorialModal({ open, onClose }: { open: boolean; onClos
             controls
             playsInline
             preload="metadata"
-            poster="/tutorial/poster.jpg"
+            poster={cdn("/tutorial/poster.jpg", { w: 1280 })}
             onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
             className="aspect-video w-full rounded-2xl bg-ink"
           >
-            <source src="/tutorial/admin-tutorial.webm" type="video/webm" />
+            <source src={cdn("/tutorial/admin-tutorial.webm")} type="video/webm" />
             Your browser can&apos;t play this video.
           </video>
           <nav aria-label="Chapters" className="rounded-2xl bg-[#F6F3EF] p-2">

@@ -34,7 +34,31 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   passwordHash: text("password_hash").notNull(),
   role: text("role").$type<"customer" | "admin">().notNull().default("customer"),
+  /** Set once the person has opened the link we emailed. Until then the account can't see orders placed with its email. */
+  emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   createdAt: created(),
+});
+
+/** One-time links sent by email (confirm address, reset password). `id` is the SHA-256 of the token in the link. */
+export const emailTokens = pgTable(
+  "email_tokens",
+  {
+    id: text("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"verify" | "reset">().notNull(),
+    email: text("email").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("email_tokens_user_idx").on(t.userId)]
+);
+
+/** Newsletter sign-ups (footer, home page and the checkout tick-box). */
+export const subscribers = pgTable("subscribers", {
+  email: text("email").primaryKey(),
+  source: text("source").notNull(),
+  createdAt: created(),
+  unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
 });
 
 /** Login sessions. `id` is the SHA-256 of the cookie token, so a leaked database can't be used to log in. */

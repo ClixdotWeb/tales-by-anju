@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
@@ -18,7 +18,6 @@ const PAYMENTS = [
   { id: "razorpay", label: "Razorpay (UPI, cards, netbanking)", note: "Test mode" },
   { id: "card", label: "Credit / debit card", note: "Test mode" },
   { id: "upi", label: "UPI ID", note: "Test mode" },
-  { id: "cod", label: "Cash on delivery", note: "India only" },
 ] as const;
 
 type Form = {
@@ -58,7 +57,8 @@ export default function CheckoutPage() {
   const router = useRouter();
   const rzpKey = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
 
-  const [f, setF] = useState<Form>({ email: "", phone: "", name: "", line1: "", line2: "", city: "", state: "", postcode: "", country: "India", card: "", expiry: "", cvc: "", upi: "", newsletter: true, save: true });
+  const [f, setF] = useState<Form>({ email: "", phone: "", name: "", line1: "", line2: "", city: "", state: "", postcode: "", country: "India", card: "", expiry: "", cvc: "", upi: "", newsletter: false, save: true });
+  const requestId = useRef(typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); // one per checkout, so a double submit can't make two orders
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [ship, setShip] = useState("std");
   const [pay, setPay] = useState<(typeof PAYMENTS)[number]["id"]>("card");
@@ -76,7 +76,6 @@ export default function CheckoutPage() {
   const shipping = allDigital || freeShip ? 0 : method.price;
   const total = Math.max(0, subtotal - discount + shipping);
 
-  useEffect(() => { if (pay === "cod" && f.country !== "India") setPay("card"); }, [f.country, pay]);
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setF((s) => ({ ...s, [k]: e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value }));
@@ -120,6 +119,8 @@ export default function CheckoutPage() {
       paymentMethod,
       address,
       notes: note || undefined,
+      requestId: requestId.current,
+      newsletter: f.newsletter,
     });
     if (typeof res === "string") {
       setBusy(false);
@@ -152,9 +153,9 @@ export default function CheckoutPage() {
       rzp.open();
       return;
     }
-    // Simulated gateway round-trip for card / UPI / mock Razorpay / COD
+    // Simulated gateway round-trip for card / UPI / mock Razorpay
     await new Promise((r) => setTimeout(r, 1200));
-    finish({ card: "Card (test)", upi: `UPI (test) ${f.upi}`, razorpay: "Razorpay (mock)", cod: "Cash on delivery" }[pay]);
+    finish({ card: "Card (test)", upi: `UPI (test) ${f.upi}`, razorpay: "Razorpay (mock)" }[pay]);
   };
 
   if (!hydrated) return <div className="container py-16"><div className="skeleton h-96" /></div>;
@@ -210,25 +211,10 @@ export default function CheckoutPage() {
             {user && !allDigital && <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={f.save} onChange={set("save")} className="accent-[#A87A2A]" /> Save this address to my account</label>}
           </section>
 
-          {!allDigital && (
-            <section className="card p-6" aria-labelledby="c3">
-              <h2 id="c3" className="text-xl font-bold">3. Shipping method</h2>
-              <div className="mt-4 space-y-3" role="radiogroup" aria-labelledby="c3">
-                {methods.map((m) => (
-                  <label key={m.id} className={clsx("flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 transition sm:gap-4 sm:p-4", ship === m.id ? "border-gold bg-gold/10" : "border-ink/10 hover:border-ink/30")}>
-                    <input type="radio" name="ship" checked={ship === m.id} onChange={() => setShip(m.id)} className="accent-[#A87A2A]" />
-                    <span className="min-w-0 flex-1"><span className="block text-sm font-semibold leading-snug sm:text-base">{m.label}</span><span className="text-xs text-muted">{m.eta}</span></span>
-                    <span className="shrink-0 font-semibold">{freeShip || m.price === 0 ? "Free" : price(m.price)}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
-          )}
-
           <section className="card p-6" aria-labelledby="c4">
-            <h2 id="c4" className="text-xl font-bold">{allDigital ? "3" : "4"}. Payment</h2>
+            <h2 id="c4" className="text-xl font-bold">3. Payment</h2>
             <div className="mt-4 space-y-3" role="radiogroup" aria-labelledby="c4">
-              {PAYMENTS.filter((p) => p.id !== "cod" || (f.country === "India" && !allDigital)).map((p) => (
+              {PAYMENTS.map((p) => (
                 <div key={p.id} className={clsx("rounded-2xl border transition", pay === p.id ? "border-gold bg-gold/10" : "border-ink/10")}>
                   <label className="flex cursor-pointer items-center gap-3 p-3.5 sm:gap-4 sm:p-4">
                     <input type="radio" name="pay" checked={pay === p.id} onChange={() => setPay(p.id)} className="accent-[#A87A2A]" />
@@ -248,7 +234,6 @@ export default function CheckoutPage() {
                       {rzpKey ? "You'll be taken to Razorpay's test checkout. Use test UPI success@razorpay." : "No Razorpay test key is configured (NEXT_PUBLIC_RAZORPAY_KEY_ID), so this payment is simulated."}
                     </p>
                   )}
-                  {pay === "cod" && p.id === "cod" && <p className="px-4 pb-4 text-xs text-muted">Pay in cash or by UPI when your books arrive.</p>}
                 </div>
               ))}
             </div>
@@ -279,7 +264,7 @@ export default function CheckoutPage() {
           </dl>
           {currency !== "INR" && <p className="mt-2 text-xs text-muted">You&apos;ll be charged ₹{total.toLocaleString("en-IN")} INR. {currency} amounts are estimates.</p>}
           <button disabled={busy} className="btn-gold mt-6 w-full py-3.5 text-base">
-            {busy ? "Processing…" : pay === "cod" ? "Place order" : `Pay ${price(total)}`}
+            {busy ? "Processing…" : `Pay ${price(total)}`}
           </button>
           <p className="mt-3 text-center text-xs text-muted">By placing your order you agree to our <Link href="/policies/terms" className="underline">terms</Link>.</p>
         </aside>

@@ -19,17 +19,21 @@ npm run build
 npm start
 ```
 
-Requires Node 18.18 or newer (tested on Node 24). The first build downloads Google Fonts, so it needs internet access.
+Requires Node 20.9 or newer (tested on Node 24). The first build downloads Google Fonts, so it needs internet access.
 
-### Demo accounts and test data
+### Test accounts and data
+
+The shop uses PostgreSQL (set `DATABASE_URL`). On first start it creates the tables, loads the starting catalogue, and creates the admin from
+`ADMIN_EMAIL` / `ADMIN_PASSWORD` (at least 8 characters; use a long, unique one). There is no built-in demo login.
 
 | What | Value |
 |---|---|
-| Admin login | `admin@talesbyanju.example` / `admin123` → `/admin` |
-| Customer | Register at `/register`, or use “Continue with Google” (demo) |
-| Coupons | `TALES10` (10% off), `WELCOME50` (₹50 off), `FREESHIP` |
-| Test card | `4111 1111 1111 1111`, any future expiry, any CVC |
-| Test UPI (Razorpay) | `success@razorpay` |
+| Customer | Register at `/register`, then open the confirmation link in the email (without SMTP the link is printed in the server log) |
+| Coupons | `TALES10` (10% off), `WELCOME50` (₹50 off), `FREESHIP` (can be edited in Admin → Coupons) |
+| Test card | `4111 1111 1111 1111`, any future expiry, any CVC (**simulated: no money moves**) |
+| Test UPI | any `name@bank` id (simulated) |
+
+**Payments are simulated.** See "Payments" below before taking real orders.
 
 ## What's included
 
@@ -38,7 +42,7 @@ Requires Node 18.18 or newer (tested on Node 24). The first build downloads Goog
 - **Product card:** 3D cover with spine and page edges, pointer tilt, back cover shown on hover, badges (discount, New, Signed, Pre-order, Out of stock), wishlist, quick view, compare, quantity stepper and add to cart.
 - **Shop:** filters for category, author, language, format, a dual price slider, availability, rating and offers. Also sorting, grid/list view, active-filter chips with "Clear all", load more, skeleton loaders, an empty state, a filter drawer on mobile, and filters synced to the URL so filtered views can be shared.
 - **Product page:** cover gallery with thumbnails and zoom; tabs for Description, Details, Reviews (with a write-a-review form) and Shipping; a delivery estimate by pincode, UK postcode or country; Buy now; Order on WhatsApp; share; frequently bought together; more by this author; related books; recently viewed; a sticky add-to-cart bar on mobile. Includes JSON-LD `Book` + `Product` data.
-- **Cart and checkout:** free-shipping progress bar, coupons, order notes, shipping rates by country, payment by card, UPI, Razorpay or cash on delivery (test mode only), validation, a confirmation page, and order confirmation emails (see Email below).
+- **Cart and checkout:** free-shipping progress bar, coupons, order notes, shipping rates by country, payment by card, UPI or Razorpay (test mode only), validation, a confirmation page, and order confirmation emails (see Email below).
 - **Motion:** Lenis smooth scroll (duration 1.1, ease-out expo; paused while modals are open; off on touch devices and for reduced motion), fade-up reveals staggered 80 ms apart, hero parallax, drag/swipe carousels with scroll-snap, route fades, and `prefers-reduced-motion` support throughout.
 - **Accessibility:** skip link, focus rings, focus-trapped dialogs that close on Escape, ARIA labels, AA colour contrast, semantic landmarks, and `lang="ml"` on Malayalam text.
 
@@ -68,17 +72,29 @@ src/lib/                    store.ts (Zustand + localStorage), books.ts (catalog
 - Never commit real keys. `.env*` files are git-ignored.
 - For live payments, create the Razorpay order on the server and verify the payment signature in an API route before marking the order as paid.
 
-## Demo-only parts and how to make them production-ready
+## What still needs doing before launch
 
-These parts run entirely in the browser (localStorage) so the site works with no backend:
+See `AUDIT_REPORT.md` for the full list. The big ones: real payments (Razorpay with server-side signature check), real contact details in
+`src/lib/site.ts`, a verified sending domain in Brevo, reviewed policy text, and a staging run of `npm run test:smoke`.
 
-| Feature | Demo behaviour | Production path |
-|---|---|---|
-| Auth | Users stored in localStorage; Google is mocked | NextAuth/Auth.js or Supabase Auth with Google OAuth |
-| Orders and admin edits | Saved in this browser only; the admin route is protected client-side only | Supabase/Postgres (or Firebase) tables for `books`, `orders`, `users`, plus server-side role checks on `/admin` |
-| Books added in admin | Visible in Shop and on their product page in the same browser only | Insert into the database; the product page reads from it |
-| Emails | Sent through Brevo SMTP once `SMTP_*` and `MAIL_FROM` are set; otherwise logged to the server console | Set the env vars (see Email below) |
-| Currency | Display conversion at fixed rates; orders are charged in INR | Live FX rates, or Razorpay international payments |
+## Tests
+
+```bash
+npm test               # unit tests (pricing, coupons, shipping, payment labels, IP handling)
+npm run build && npm start        # in one terminal, with SMTP_* and CLOUDINARY_* unset so nothing is sent
+npm run test:smoke                # in another: drives the real server actions (needs ADMIN_EMAIL, ADMIN_PASSWORD; DATABASE_URL optional)
+```
+
+The smoke test creates and removes throw-away data. It refuses to run against anything but localhost unless `ALLOW_REMOTE=1`; never point it at the live shop.
+CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, build and the smoke test against a disposable Postgres on every pull request.
+
+## Deploying on Coolify
+
+- Build pack: **Dockerfile** (included). Tick **Build variable** for every `NEXT_PUBLIC_*` value (they are baked into the browser code); `NEXT_PUBLIC_SITE_URL` must be the real https address.
+- Add a Postgres database in the same project and set `DATABASE_URL` to its internal URL. Turn on scheduled backups and do one test restore.
+- Set the server variables from `.env.example` (`ADMIN_*`, `SMTP_*`, `MAIL_FROM`, `SHOP_EMAIL`, `CLOUDINARY_*`, `TRUSTED_PROXY_HOPS`). Check the deploy log for `[config] Not set:` lines.
+- Health check path: `/api/health` (always 200 while the app runs; `"db"` says whether orders can be taken).
+- Run one instance until the rate limiter moves out of memory (see audit F-04).
 
 ## Quality checks run
 
@@ -89,7 +105,7 @@ These parts run entirely in the browser (localStorage) so the site works with no
 ### Known limitations
 
 - Mobile Lighthouse Performance is below 90: LCP is about 4.5 s under simulated slow 4G and 4× CPU throttling. Most of the cost is hydrating many interactive cards and Framer Motion. Next steps: render more of the home page as server components, lazy-load Framer Motion for below-the-fold sections, and show fewer product cards above the fold on mobile.
-- Unknown `/book/<slug>` URLs return HTTP 200 with a "not found" message, because books added in the admin demo exist only in localStorage. Once a database is in place, switch to `notFound()`.
+- Unknown `/book/<slug>` URLs show the not-found page and are marked `noindex`, but the HTTP status stays 200 because the root `loading.tsx` streams the page.
 
 ## Admin tutorial video
 
@@ -127,3 +143,24 @@ To turn sending on, set these in `.env.local` (locally) or in Coolify's environm
 | `SHOP_EMAIL` | The inbox that receives the shop notices |
 
 Until all four of `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM` are set, emails are only logged to the server console. A failed email is logged and never blocks the order or form that triggered it.
+
+## Images (Cloudinary)
+
+All images and the tutorial video are served from Cloudinary, which resizes them and picks the best format for each browser.
+
+- **Site images** (everything in `public/`: covers, gallery, logo, tutorial) are uploaded with
+  `node --env-file=.env.local scripts/upload-to-cloudinary.mjs`. Run it again after adding or changing files in `public/`.
+  Add `--prune` to also delete Cloudinary copies of files you removed from `public/`, and `--dry` to preview without changing anything.
+- **Admin uploads** (new book covers, category images) go straight to Cloudinary under `talesbyanju/uploads/`.
+- **Deleting:** when an admin replaces or removes an image, or deletes a book or category, the old image is deleted from Cloudinary.
+  An image is kept if another book or category still uses it. A failed delete is logged and never blocks the admin.
+- **Older local uploads:** images uploaded before Cloudinary was set up can be moved with
+  `node --env-file=.env.local scripts/migrate-uploads-to-cloudinary.mjs` (`--dry` to preview). The local files are kept.
+
+| Variable | Value |
+|---|---|
+| `CLOUDINARY_CLOUD_NAME` | The cloud name from Cloudinary → Settings → API Keys |
+| `CLOUDINARY_API_KEY` / `CLOUDINARY_API_SECRET` | An API key with permission to upload and delete (secret: never commit it) |
+| `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` | The same cloud name; it's public and lets the browser build image URLs |
+
+Without these, images are served from `public/` and admin uploads are saved in `UPLOAD_DIR`.

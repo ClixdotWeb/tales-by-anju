@@ -1,0 +1,13 @@
+node_modules
+.next
+.git
+.github
+.env
+.env.*
+!.env.example
+uploads
+logo
+logo-source
+dashboard
+*.md
+!README.md

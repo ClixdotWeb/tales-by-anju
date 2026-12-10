@@ -1,7 +1,9 @@
 import path from "node:path";
 import { count, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import * as schema from "./schema";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { db } from "./db";
 import { books, categories, settings, users } from "./schema";
 import { seedBooks, seedCategories } from "../seed";
 import { DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING } from "../shop";
@@ -9,7 +11,21 @@ import { hashPassword } from "./password";
 
 /** Runs on server start: applies migrations, fills an empty shop and makes sure an admin exists. */
 export async function migrateAndSeed() {
-  const d = db();
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set.");
+  // One dedicated connection holds a Postgres advisory lock for the whole set-up, so two containers starting
+  // together (a rolling deploy) take turns instead of migrating and seeding at the same time.
+  const client = postgres(url, { max: 1, connect_timeout: 10, onnotice: () => {} });
+  try {
+    await client`select pg_advisory_lock(727401)`;
+    await run(drizzle(client, { schema }));
+  } finally {
+    await client`select pg_advisory_unlock(727401)`.catch(() => {});
+    await client.end({ timeout: 5 });
+  }
+}
+
+async function run(d: ReturnType<typeof drizzle<typeof schema>>) {
   await migrate(d, { migrationsFolder: path.join(process.cwd(), "drizzle") });
 
   const [{ n: bookCount }] = await d.select({ n: count() }).from(books);
@@ -40,8 +56,8 @@ export async function migrateAndSeed() {
       return;
     }
     const existing = await d.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-    if (existing.length) await d.update(users).set({ role: "admin" }).where(eq(users.id, existing[0].id));
-    else await d.insert(users).values({ email, name: "Anju", passwordHash: await hashPassword(password), role: "admin" });
+    if (existing.length) await d.update(users).set({ role: "admin", emailVerifiedAt: new Date() }).where(eq(users.id, existing[0].id));
+    else await d.insert(users).values({ email, name: "Anju", passwordHash: await hashPassword(password), role: "admin", emailVerifiedAt: new Date() });
     console.log(`[db] admin account ready: ${email}`);
   }
 }

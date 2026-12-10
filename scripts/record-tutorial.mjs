@@ -244,7 +244,7 @@ async function seed() {
   const orders = [
     order("TUT-7QK2M41", 0, "Riya Menon", "riya.tutorial@example.com", [{ id: "004", title: "Chemmeen", qty: 1, price: 260 }, { id: "019", title: "Matilda", qty: 1, price: 350 }], "Card (test)", "Placed"),
     order("TUT-6PX9D22", 2, "Arjun Nair", "arjun.tutorial@example.com", [{ id: "001", title: "Randamoozham (The Second Turn)", qty: 2, price: 450 }], "UPI (test)", "Shipped", "Thrissur", "Kerala", "680001"),
-    order("TUT-5MZ3H87", 5, "Meera Pillai", "meera.tutorial@example.com", [{ id: "015", title: "Atomic Habits", qty: 1, price: 599 }, { id: "014", title: "Ikigai", qty: 1, price: 399 }], "Cash on delivery", "Delivered", "Bengaluru", "Karnataka", "560001"),
+    order("TUT-5MZ3H87", 5, "Meera Pillai", "meera.tutorial@example.com", [{ id: "015", title: "Atomic Habits", qty: 1, price: 599 }, { id: "014", title: "Ikigai", qty: 1, price: 399 }], "Razorpay (mock)", "Delivered", "Bengaluru", "Karnataka", "560001"),
     order("TUT-4LN8B10", 9, "Riya Menon", "riya.tutorial@example.com", [{ id: "002", title: "Goat Days", qty: 1, price: 399 }], "Razorpay (test)", "Delivered"),
     order("TUT-3AB7C55", 38, "Arjun Nair", "arjun.tutorial@example.com", [{ id: "022", title: "Wings of Fire", qty: 3, price: 350 }], "UPI (test)", "Delivered"),
     order("TUT-2CD4E66", 70, "Meera Pillai", "meera.tutorial@example.com", [{ id: "005", title: "The God of Small Things", qty: 2, price: 399 }], "Card (test)", "Delivered"),

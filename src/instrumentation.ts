@@ -2,6 +2,15 @@
 export async function register() {
   // Written as an `if` block (not an early return) so the edge build drops the Node-only import.
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    if (process.env.NODE_ENV === "production") {
+      // Say loudly, in the Coolify log, about settings that would make a live shop quietly misbehave.
+      const missing: string[] = [];
+      if (!process.env.NEXT_PUBLIC_SITE_URL || /localhost|127\.0\.0\.1/.test(process.env.NEXT_PUBLIC_SITE_URL)) missing.push("NEXT_PUBLIC_SITE_URL (must be the real https address, and set at BUILD time)");
+      if (!process.env.SHOP_EMAIL) missing.push("SHOP_EMAIL (new-order emails would go to the placeholder address)");
+      if (!process.env.SMTP_HOST || !process.env.SMTP_PASS || !process.env.MAIL_FROM) missing.push("SMTP_HOST / SMTP_USER / SMTP_PASS / MAIL_FROM (customers get no emails)");
+      if (!process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME) missing.push("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME (images fall back to local files)");
+      for (const m of missing) console.warn(`[config] Not set: ${m}`);
+    }
     if (!process.env.DATABASE_URL) {
       console.warn("[db] DATABASE_URL is not set: the shop shows its starting catalogue and can't take orders.");
       return;

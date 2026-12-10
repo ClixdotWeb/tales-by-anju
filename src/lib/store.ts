@@ -11,7 +11,7 @@ import { useData } from "./data";
 // Shared shop rules and types live in ./shop so the server can use them too.
 export {
   DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, deliveryEstimate, shippingMethods,
-  type Coupon, type Enquiry, type EnquiryStatus, type PreBookLine, type PreBookStatus, type PreBookType, type PreBooking, type ReturnRequest, type ReturnStatus, type Review, type ShippingMethod, type ShippingRates, type SiteContent,
+  PREBOOK_STATUSES, type Coupon, type Enquiry, type EnquiryStatus, type PreBookLine, type PreBookStatus, type PreBookType, type PreBooking, type ReturnRequest, type ReturnStatus, type Review, type ShippingMethod, type ShippingRates, type SiteContent,
 } from "./shop";
 export { useData } from "./data";
 

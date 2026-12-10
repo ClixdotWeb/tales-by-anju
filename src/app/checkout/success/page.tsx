@@ -34,7 +34,7 @@ function Success() {
       </div>
 
       <div className="card mt-8 p-6">
-        <p className="flex items-center gap-2 text-sm"><Mail size={18} className="text-gold-dark" /> A confirmation email was sent to <strong>{order.email}</strong> <span className="text-muted">(mock: see the server console)</span></p>
+        <p className="flex items-start gap-3 text-sm"><Mail size={18} className="mt-0.5 shrink-0 text-gold-dark" /><span className="min-w-0">A confirmation email was sent to <strong className="break-all">{order.email}</strong>.</span></p>
         <ul className="mt-5 divide-y divide-ink/10 text-sm">
           {order.items.map((i) => (
             <li key={i.id} className="flex justify-between py-2"><span>{i.title} × {i.qty}</span><span>{formatPrice(i.price * i.qty)}</span></li>

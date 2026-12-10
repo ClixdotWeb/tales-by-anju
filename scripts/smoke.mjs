@@ -1,0 +1,136 @@
+/**
+ * Integration smoke test: drives a RUNNING copy of the shop through its real Server Actions and checks the
+ * rules that protect money, stock and accounts. Used by CI and as the pre-launch check.
+ *
+ *   npm run build && npm start            (in another terminal; with SMTP and Cloudinary unset)
+ *   ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:smoke
+ *
+ * Env:  BASE_URL (default http://localhost:3000)   ADMIN_EMAIL / ADMIN_PASSWORD   DATABASE_URL (optional: also
+ *       checks email verification and deletes the test rows afterwards)   ALLOW_REMOTE=1 to run against a non-local site.
+ * It creates throw-away data (a "SMOKE" book and smoke+...@example.com customers). Only run it against a test database.
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const BASE = (process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
+if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(BASE) && process.env.ALLOW_REMOTE !== "1") {
+  console.error(`Refusing to run against ${BASE}: this creates test orders. Set ALLOW_REMOTE=1 if you really mean it (never on the live shop).`);
+  process.exit(2);
+}
+const { ADMIN_EMAIL, ADMIN_PASSWORD, DATABASE_URL } = process.env;
+if (!ADMIN_EMAIL || !ADMIN_PASSWORD) { console.error("Set ADMIN_EMAIL and ADMIN_PASSWORD."); process.exit(2); }
+
+const manifest = JSON.parse(fs.readFileSync(path.join(process.cwd(), ".next/server/server-reference-manifest.json"), "utf8"));
+const IDS = Object.fromEntries(Object.entries(manifest.node).map(([id, v]) => [v.exportedName, id]));
+
+class Client {
+  constructor(ip) { this.jar = {}; this.ip = ip; }
+  async call(name, ...args) {
+    const h = { "Next-Action": IDS[name], "Content-Type": "text/plain;charset=UTF-8", Accept: "text/x-component", Cookie: Object.entries(this.jar).map(([k, v]) => `${k}=${v}`).join("; ") };
+    if (this.ip) h["X-Forwarded-For"] = this.ip;
+    const r = await fetch(BASE + "/", { method: "POST", headers: h, body: JSON.stringify(args) });
+    for (const c of r.headers.getSetCookie?.() ?? []) { const [kv] = c.split(";"); const i = kv.indexOf("="); if (/Max-Age=0|1970/i.test(c)) delete this.jar[kv.slice(0, i)]; else this.jar[kv.slice(0, i)] = kv.slice(i + 1); }
+    const line = (await r.text()).split("\n").find((l) => /^1:/.test(l));
+    try { return line ? JSON.parse(line.slice(2)) : { ok: false, error: `HTTP ${r.status}` }; } catch { return { ok: false, error: "unreadable response" }; }
+  }
+}
+let n = 0; const rnd = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${++n % 250}`;
+let failed = 0;
+const check = (name, cond, detail = "") => { console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : "  → " + detail}`); if (!cond) failed++; };
+const run = Date.now().toString(36);
+const addr = { name: "Smoke Tester", phone: "+91 90000 11111", line1: "1 Test Street", line2: "", city: "Kochi", state: "Kerala", postcode: "682001", country: "India" };
+
+// --- headers and 404s
+const home = await fetch(BASE + "/");
+for (const h of ["content-security-policy", "strict-transport-security", "x-content-type-options", "referrer-policy"]) check(`header ${h} present`, !!home.headers.get(h));
+check("X-Powered-By hidden", !home.headers.get("x-powered-by"));
+// The root loading.tsx makes pages stream, so Next can't change the status to 404 afterwards; it serves the not-found page with noindex instead.
+const nf = await fetch(BASE + "/book/does-not-exist-" + run);
+check("unknown book shows the not-found page and is noindex", nf.status === 404 || /name="robots" content="noindex"/.test(await nf.text()));
+const health = await (await fetch(BASE + "/api/health")).json();
+check("health endpoint says ok", health.status === "ok" && health.db === "up", JSON.stringify(health));
+
+// --- guests can't use admin actions
+const guest = new Client(rnd());
+for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]], ["saveCoupon", [{ code: "SMOKE1", label: "x", type: "pct", value: 10, active: true }]], ["setOrderStatus", ["TBA-X", "Cancelled"]], ["setContent", [{ announcements: ["x"], heroTitle: "x", heroSubtitle: "x" }]]])
+  check(`guest cannot ${a}`, (await guest.call(a, ...args)).ok === false);
+
+// --- admin + throw-away book
+const admin = new Client(rnd());
+check("admin can log in", (await admin.call("login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).ok);
+const nb = await admin.call("addBook", { id: "x", slug: "smoke-" + run, title: "SMOKE " + run, titleEn: "SMOKE " + run, author: "Smoke", authorSlug: "smoke", category: "novels", description: "x", price: 100, stock: 3, status: "in_stock", format: "Paperback", language: "English", cover: "/covers/placeholder.svg", rating: 0, reviewCount: 0, sold: 0, tags: [], isNew: false, signed: false });
+check("admin can add a book", nb.ok, nb.error);
+const bookId = nb.data?.id;
+const order = (c, o = {}) => c.call("placeOrder", { email: `smoke+${run}@example.com`, items: [{ id: bookId, qty: 1 }], coupon: null, country: "India", shipMethod: "std", paymentMethod: "Card (test)", address: addr, ...o });
+const stockNow = async () => (await admin.call("patchBook", bookId, {})).data?.stock;
+
+// --- validation
+for (const [label, o] of [["qty -1", { items: [{ id: bookId, qty: -1 }] }], ["qty 0.4", { items: [{ id: bookId, qty: 0.4 }] }], ["qty 1e9", { items: [{ id: bookId, qty: 1e9 }] }], ["unknown book", { items: [{ id: "nope", qty: 1 }] }], ["payment 'COD'", { paymentMethod: "COD" }], ["payment 'Paid'", { paymentMethod: "Paid in full" }]])
+  check(`order rejected: ${label}`, !(await order(new Client(rnd()), o)).ok);
+check("stock untouched by rejected orders", (await stockNow()) === 3, String(await stockNow()));
+const good = await order(new Client(rnd()));
+check("normal order accepted, total from the database (₹100 + ₹49 shipping)", good.ok && good.data.total === 149, JSON.stringify(good));
+await admin.call("patchBook", bookId, { stock: 3 });
+
+// --- no overselling under parallel orders
+const par = await Promise.all(Array.from({ length: 12 }, () => order(new Client(rnd()))));
+check("12 parallel orders against stock 3 → exactly 3 accepted", par.filter((r) => r.ok).length === 3, String(par.filter((r) => r.ok).length));
+check("stock is 0 afterwards", (await stockNow()) === 0, String(await stockNow()));
+
+// --- idempotency
+await admin.call("patchBook", bookId, { stock: 10 });
+const requestId = crypto.randomUUID();
+const [d1, d2] = await Promise.all([order(new Client(rnd()), { requestId }), order(new Client(rnd()), { requestId })]);
+check("same checkout submitted twice → one order", d1.ok && d2.ok && d1.data.id === d2.data.id, `${d1.data?.id} vs ${d2.data?.id}`);
+check("…and stock went down once", (await stockNow()) === 9, String(await stockNow()));
+
+// --- admin edit while customers buy must not undo the sale
+await admin.call("patchBook", bookId, { stock: 100 });
+let lost = 0;
+for (let i = 0; i < 8; i++) {
+  const before = await stockNow();
+  const [, o] = await Promise.all([admin.call("patchBook", bookId, { price: 100 + i }), order(new Client(rnd()))]);
+  if (o.ok && (await stockNow()) !== before - 1) lost++;
+}
+check("admin price edits during orders never lose a sale", lost === 0, `${lost} of 8 rounds lost the stock change`);
+check("admin edit rejects price 0, rating 99, javascript: cover", !(await admin.call("patchBook", bookId, { price: 0 })).ok && (await admin.call("patchBook", bookId, { rating: 99 })).data?.rating === 5 && !(await admin.call("patchBook", bookId, { cover: "javascript:alert(1)" })).ok);
+
+// --- accounts
+const email = `smoke+victim${run}@example.com`;
+await order(new Client(rnd()), { email });
+const atk = new Client(rnd());
+check("register works", (await atk.call("register", { name: "Attacker", email, password: "smoke-pass-1" })).ok);
+const mine = await atk.call("loadMine");
+check("new account cannot see orders placed with that email before confirming it", mine.ok && mine.data.orders.length === 0, JSON.stringify(mine.data?.orders?.length));
+check("…nor request a return", !(await atk.call("requestReturn", { orderId: "TBA-XXXXXXXX", reason: "just testing it" })).ok);
+check("password change needs the current password", !(await atk.call("updateAccount", { password: "changed-pass-9" })).ok);
+check("…and works with it", (await atk.call("updateAccount", { password: "changed-pass-9", currentPassword: "smoke-pass-1" })).ok);
+
+// --- brute force: one account is locked however the IP header is rotated
+let blocked = false;
+for (let i = 0; i < 20 && !blocked; i++) blocked = /Too many/.test((await new Client(rnd()).call("login", { email: `smoke+brute${run}@example.com`, password: "wrong-" + i })).error ?? "");
+check("login guessing is blocked even when X-Forwarded-For is rotated", blocked);
+
+// --- newsletter
+check("newsletter sign-up works", (await new Client(rnd()).call("subscribeNewsletter", { email: `smoke+nl${run}@example.com`, source: "footer" })).ok);
+check("newsletter honeypot is silently accepted but stores nothing", (await new Client(rnd()).call("subscribeNewsletter", { email: `smoke+bot${run}@example.com`, website: "http://spam" })).ok);
+
+// --- optional: checks that need the database
+if (DATABASE_URL) {
+  const { createRequire } = await import("node:module");
+  const pg = createRequire(import.meta.url)("postgres"); const sql = (pg.default ?? pg)(DATABASE_URL);
+  await sql`update users set email_verified_at = now() where email = ${email}`;
+  const after = await atk.call("loadMine");
+  check("after the email is confirmed the account sees its orders", after.ok && after.data.orders.length >= 1);
+  check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
+  await sql`delete from orders where email like 'smoke+%@example.com'`;
+  await sql`delete from users where email like 'smoke+%@example.com'`;
+  await sql`delete from subscribers where email like 'smoke+%@example.com'`;
+  await sql`delete from books where slug = ${"smoke-" + run}`;
+  await sql.end();
+} else {
+  await admin.call("patchBook", bookId, { deleted: true });
+  console.log("(set DATABASE_URL to also check email confirmation and delete the smoke+…@example.com rows)");
+}
+console.log(failed ? `\n${failed} check(s) FAILED` : "\nAll checks passed");
+process.exit(failed ? 1 : 0);
