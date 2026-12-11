@@ -9,6 +9,9 @@ export async function register() {
       if (!process.env.SHOP_EMAIL) missing.push("SHOP_EMAIL (new-order emails would go to the placeholder address)");
       if (!process.env.SMTP_HOST || !process.env.SMTP_PASS || !process.env.MAIL_FROM) missing.push("SMTP_HOST / SMTP_USER / SMTP_PASS / MAIL_FROM (customers get no emails)");
       if (!process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME) missing.push("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME (images fall back to local files)");
+      const fromDomain = /@([^>\s"]+)/.exec(process.env.MAIL_FROM ?? "")?.[1]?.toLowerCase();
+      if (fromDomain && /^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|proton|protonmail)\./.test(fromDomain))
+        missing.push(`MAIL_FROM uses ${fromDomain}: free mailboxes can't be verified in Brevo (no DKIM/SPF alignment), so mail will be rejected or land in spam. Use an address on your own domain and put the Gmail address in REPLY_TO / SHOP_EMAIL`);
       for (const m of missing) console.warn(`[config] Not set: ${m}`);
     }
     if (!process.env.DATABASE_URL) {

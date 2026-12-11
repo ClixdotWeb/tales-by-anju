@@ -36,7 +36,7 @@ export async function sendMail(m: Mail): Promise<boolean> {
     return false;
   }
   try {
-    await t.sendMail({ from: process.env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text, html: m.html, replyTo: m.replyTo });
+    await t.sendMail({ from: process.env.MAIL_FROM, to: m.to, subject: m.subject, text: m.text, html: m.html, replyTo: m.replyTo ?? process.env.REPLY_TO ?? shopInbox() });
     return true;
   } catch (e) {
     console.error(`[mail] could not send "${m.subject}" to ${m.to}:`, (e as Error).message);
