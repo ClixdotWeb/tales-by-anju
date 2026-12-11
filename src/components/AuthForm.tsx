@@ -5,6 +5,7 @@ import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useUI, useData } from "@/lib/store";
 import Image from "next/image";
+import { requestPasswordReset } from "@/lib/actions";
 
 function Inner({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
@@ -18,6 +19,18 @@ function Inner({ mode }: { mode: "login" | "register" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  /** "Forgot?": with an email typed in, send the reset link right away; otherwise open the page that asks for it. */
+  const forgot = async () => {
+    if (busy) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return router.push("/forgot-password");
+    setBusy(true);
+    const r = await requestPasswordReset({ email });
+    setBusy(false);
+    if (!r.ok) return setError(r.error);
+    setError("");
+    toast(`If there is an account for ${email}, a password reset link is on its way. Check your inbox.`);
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,7 +61,7 @@ function Inner({ mode }: { mode: "login" | "register" }) {
           )}
           <div><label htmlFor="a-email" className="label">Email</label><input id="a-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input" /></div>
           <div>
-            <div className="flex justify-between"><label htmlFor="a-pass" className="label">Password</label>{mode === "login" && <Link href="/forgot-password" className="text-xs underline">Forgot?</Link>}</div>
+            <div className="flex justify-between"><label htmlFor="a-pass" className="label">Password</label>{mode === "login" && <button type="button" onClick={forgot} disabled={busy} className="text-xs underline disabled:opacity-60">Forgot?</button>}</div>
             <input id="a-pass" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="input" />
           </div>
           {error && <p role="alert" className="text-sm text-[#7A2E2E]">{error}</p>}
