@@ -4,7 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { books, categories, settings, users } from "./schema";
+import { books, categories, sessions, settings, users } from "./schema";
 import { seedBooks, seedCategories } from "../seed";
 import { DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING } from "../shop";
 import { hashPassword } from "./password";
@@ -49,6 +49,25 @@ async function run(d: ReturnType<typeof drizzle<typeof schema>>) {
 
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
+  // One-off recovery: ADMIN_RESET_PASSWORD=true sets ADMIN_EMAIL's password to ADMIN_PASSWORD (creating or
+  // promoting the account if needed) and logs out its other sessions. Remove the variable again afterwards.
+  if (process.env.ADMIN_RESET_PASSWORD === "true") {
+    if (!email || !password || password.length < 8) {
+      console.warn("[db] ADMIN_RESET_PASSWORD is set but ADMIN_EMAIL / ADMIN_PASSWORD (8+ characters) are missing; nothing changed.");
+    } else {
+      const passwordHash = await hashPassword(password);
+      const [u] = await d.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+      if (u) {
+        await d.update(users).set({ role: "admin", passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, u.id));
+        await d.delete(sessions).where(eq(sessions.userId, u.id));
+      } else {
+        await d.insert(users).values({ email, name: "Anju", passwordHash, role: "admin", emailVerifiedAt: new Date() });
+      }
+      console.warn(`[db] admin password reset for ${email}. Remove ADMIN_RESET_PASSWORD from the environment now.`);
+    }
+    return;
+  }
+
   const admins = await d.select({ id: users.id }).from(users).where(eq(users.role, "admin")).limit(1);
   if (!admins.length) {
     if (!email || !password || password.length < 8) {
