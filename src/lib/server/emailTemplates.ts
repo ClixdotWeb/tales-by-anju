@@ -453,7 +453,7 @@ export function resetEmail(u: { name: string; email: string }, link: string): Em
 }
 
 /* ================= Returns ================= */
-type ReturnKind = "Requested" | "Approved" | "Rejected";
+type ReturnKind = "Requested" | "Approved" | "Rejected" | "Received";
 const RETURN_COPY: Record<ReturnKind, { subject: (r: ReturnRequest) => string; title: string; intro: string; next: string }> = {
   Requested: {
     subject: (r) => `We've received your return request (${r.id})`,
@@ -466,6 +466,12 @@ const RETURN_COPY: Record<ReturnKind, { subject: (r: ReturnRequest) => string; t
     title: "Your return is approved",
     intro: "We've approved your return request.",
     next: "We'll email you how to send the books back. Your refund is issued to your original payment method once they reach us, usually within 5–7 business days.",
+  },
+  Received: {
+    subject: (r) => `We've received your returned books (${r.id})`,
+    title: "Your books are back with us",
+    intro: "Your returned books have arrived and we've checked them.",
+    next: "Your refund goes to your original payment method shortly; we'll email you as soon as it's sent.",
   },
   Rejected: {
     subject: (r) => `Update on your return request ${r.id}`,

@@ -20,7 +20,7 @@ import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
 import { captureError } from "./server/monitoring";
 import { openCheckoutUrl, startCheckout } from "./server/checkout";
-import { cancelOrder, releaseUnpaidOrder } from "./server/orders";
+import { cancelOrder, logOrderNote, releaseUnpaidOrder } from "./server/orders";
 import { RefundError, requestRefund } from "./server/payments";
 import { documentsForOrder, issueInvoice } from "./server/invoices";
 import { stripe } from "./server/stripe";
@@ -32,7 +32,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -514,15 +514,29 @@ export async function addPreBooking(input: PreBookPayload) {
   });
 }
 
-export async function requestReturn(input: { orderId: string; reason: string }) {
+/**
+ * A return request from My Orders: own delivered order, within the return window (RETURN_WINDOW_DAYS from delivery,
+ * default 7), one per order, with a reason and up to 3 photos (JPG/PNG/WebP, 5 MB each).
+ */
+export async function requestReturn(input: { orderId: string; reason: string; photos?: string[] }) {
   return act<ReturnRequest>(async () => {
     const me = await requireVerifiedUser();
+    await rateLimit("return", 10, 60 * 60_000);
     const [o] = await db().select().from(t.orders).where(eq(t.orders.id, String(input.orderId))).limit(1);
     if (!o || o.email !== me.email) throw new UserError("We couldn't find that order on your account.");
     if (o.status !== "Delivered") throw new UserError("Returns can be requested once the order is delivered.");
+    const days = returnWindowDays();
+    if (Date.now() > returnDeadline({ deliveredAt: o.deliveredAt?.toISOString() ?? null, createdAt: o.createdAt.toISOString() }, days).getTime())
+      throw new UserError(`The ${days}-day return window for this order has closed. If something is wrong with your books, please contact us.`);
     const dup = await db().select({ id: t.returns.id }).from(t.returns).where(eq(t.returns.orderId, o.id)).limit(1);
     if (dup.length) throw new UserError("A return has already been requested for this order.");
-    const r: ReturnRequest = { id: newId("RET-"), orderId: o.id, email: o.email, reason: str(input.reason, "Reason", { min: 5, max: 1000 }), status: "Requested", createdAt: new Date().toISOString() };
+    const reason = str(input.reason, "Reason", { min: 5, max: 1000 });
+    const raw = Array.isArray(input.photos) ? input.photos : [];
+    if (raw.length > MAX_RETURN_PHOTOS) throw new UserError(`You can add up to ${MAX_RETURN_PHOTOS} photos.`);
+    if (raw.some((p) => typeof p !== "string" || !p.startsWith("data:image/"))) throw new UserError("Please add photos as JPG, PNG or WebP images.");
+    // storeImage checks the type (JPG/PNG/WebP) and size (5 MB) and stores them like admin uploads.
+    const photos = (await Promise.all(raw.map((p) => storeImage(p)))).filter((p): p is string => !!p);
+    const r: ReturnRequest = { id: newId("RET-"), orderId: o.id, email: o.email, reason, photos, status: "Requested", createdAt: new Date().toISOString() };
     await db().insert(t.returns).values({ id: r.id, orderId: r.orderId, email: r.email, status: r.status, data: r });
     sendMailLater(
       { to: r.email, ...returnEmail("Requested", r, o.data.address?.name) },
@@ -965,18 +979,43 @@ export async function orderHistory(id: string) {
   });
 }
 
-export async function setReturnStatus(id: string, status: ReturnStatus) {
-  return act(async () => {
-    await requireAdmin();
-    if (!["Requested", "Approved", "Rejected", "Refunded"].includes(status)) throw new UserError("Unknown status.");
-    const [r] = await db().select().from(t.returns).where(eq(t.returns.id, id)).limit(1);
+/**
+ * Moves a return one step: Requested → Approved / Rejected, Approved → Received (with the quality-check note).
+ * "Refunded" only happens through refundReturn. Each step emails the customer and is logged on the order.
+ */
+export async function setReturnStatus(id: string, status: ReturnStatus, note?: string) {
+  return act<ReturnRequest>(async () => {
+    const me = await requireAdmin();
+    if (status === "Refunded") throw new UserError("Use the Refund button: it refunds through Stripe and then marks the return refunded.");
+    const [r] = await db().select().from(t.returns).where(eq(t.returns.id, String(id))).limit(1);
     if (!r) throw new UserError("That return no longer exists.");
-    await db().update(t.returns).set({ status, data: { ...r.data, status } }).where(eq(t.returns.id, id));
-    if (r.status !== status && (status === "Approved" || status === "Rejected")) {
-      const [o] = await db().select({ data: t.orders.data }).from(t.orders).where(eq(t.orders.id, r.orderId)).limit(1);
-      sendMailLater({ to: r.email, ...returnEmail(status, { ...r.data, status }, o?.data.address?.name) });
-    }
-    return null;
+    if (r.status === status) return r.data;
+    if (!RETURN_TRANSITIONS[r.status].includes(status)) throw new UserError(`A return can't go from ${r.status} to ${status}.`);
+    const qcNote = status === "Received" ? str(note, "Quality check note", { min: 2, max: 1000 }) : undefined;
+    const now = new Date().toISOString();
+    const data: ReturnRequest = { ...r.data, status, ...(qcNote ? { qcNote, receivedAt: now } : { decidedAt: now }) };
+    await db().update(t.returns).set({ status, data }).where(eq(t.returns.id, r.id));
+    const [o] = await db().select({ data: t.orders.data, status: t.orders.status }).from(t.orders).where(eq(t.orders.id, r.orderId)).limit(1);
+    if (o) await logOrderNote(r.orderId, o.status, `Return ${r.id}: ${status}${qcNote ? ` (check: ${qcNote})` : ""}`, "admin", me.email, me.id);
+    if (status === "Approved" || status === "Rejected" || status === "Received") sendMailLater({ to: r.email, ...returnEmail(status, data, o?.data.address?.name) });
+    return data;
+  });
+}
+
+/**
+ * Refunds a received return through Stripe (full by default, or part, amount in minor units) and marks it Refunded.
+ * The credit note and the customer's refund email follow from Stripe's charge.refunded webhook.
+ */
+export async function refundReturn(id: string, amountMinor?: number) {
+  return act<ReturnRequest>(async () => {
+    const me = await requireAdmin();
+    const [r] = await db().select().from(t.returns).where(eq(t.returns.id, String(id))).limit(1);
+    if (!r) throw new UserError("That return no longer exists.");
+    if (r.status !== "Received") throw new UserError("Mark the return as received (with the check note) before refunding it.");
+    const refund = await refundOrThrow(r.orderId, amountMinor === undefined || amountMinor === null ? undefined : Number(amountMinor), { type: "admin", userId: me.id, email: me.email }, `return ${r.id}`);
+    const data: ReturnRequest = { ...r.data, status: "Refunded", refundMinor: refund.amount, decidedAt: new Date().toISOString() };
+    await db().update(t.returns).set({ status: "Refunded", data }).where(eq(t.returns.id, r.id));
+    return data;
   });
 }
 

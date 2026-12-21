@@ -135,8 +135,39 @@ export const DEFAULT_CONTENT: SiteContent = {
   heroSubtitle: "Malayalam & English books, hand-picked in Kochi and delivered worldwide.",
 };
 
-export type ReturnStatus = "Requested" | "Approved" | "Rejected" | "Refunded";
-export type ReturnRequest = { id: string; orderId: string; email: string; reason: string; status: ReturnStatus; createdAt: string };
+export type ReturnStatus = "Requested" | "Approved" | "Rejected" | "Received" | "Refunded";
+export type ReturnRequest = {
+  id: string; orderId: string; email: string; reason: string; status: ReturnStatus; createdAt: string;
+  /** Up to 3 photo URLs the customer added. */
+  photos?: string[];
+  /** The shop's check of the returned books (written when marking it received). */
+  qcNote?: string;
+  receivedAt?: string;
+  /** Refund sent through Stripe for this return, in minor units. */
+  refundMinor?: number;
+  decidedAt?: string;
+};
+/** Return steps: Requested → Approved/Rejected → Received (with a quality-check note) → Refunded (via Stripe). */
+export const RETURN_TRANSITIONS: Record<ReturnStatus, readonly ReturnStatus[]> = {
+  Requested: ["Approved", "Rejected"],
+  Approved: ["Received"],
+  Received: ["Refunded"],
+  Rejected: [],
+  Refunded: [],
+};
+export const MAX_RETURN_PHOTOS = 3;
+/** Days after delivery a return can be requested: RETURN_WINDOW_DAYS, default 7. */
+export const returnWindowDays = (env: Record<string, string | undefined> = typeof process === "undefined" ? {} : process.env) => {
+  const n = Number(env.RETURN_WINDOW_DAYS);
+  return Number.isInteger(n) && n > 0 && n <= 365 ? n : 7;
+};
+/**
+ * Last moment a return can be requested. Counts from delivered_at; orders delivered before that date was recorded
+ * fall back to the order date plus 30 days.
+ */
+export function returnDeadline(o: { deliveredAt?: string | null; createdAt: string }, days: number): Date {
+  return o.deliveredAt ? new Date(new Date(o.deliveredAt).getTime() + days * 86_400_000) : new Date(new Date(o.createdAt).getTime() + 30 * 86_400_000);
+}
 export type EnquiryStatus = "New" | "Read" | "Replied";
 export type Enquiry = { id: string; name: string; email: string; topic: string; message: string; status: EnquiryStatus; createdAt: string };
 

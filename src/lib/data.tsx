@@ -42,7 +42,7 @@ export interface DataState extends InitialData {
   placeOrder: (o: api.PlaceOrderInput) => Promise<api.PlacedOrder | string>;
   addReview: (r: Omit<Review, "id" | "date">) => Promise<boolean>;
   addEnquiry: (e: Omit<Enquiry, "id" | "status" | "createdAt">) => Promise<boolean>;
-  requestReturn: (orderId: string, reason: string) => Promise<boolean>;
+  requestReturn: (orderId: string, reason: string, photos?: string[]) => Promise<boolean>;
 
   patchBook: (id: string, patch: Partial<Book> & { deleted?: boolean }) => Promise<boolean>;
   addBook: (b: Book) => Promise<Book | null>;
@@ -54,7 +54,8 @@ export interface DataState extends InitialData {
   setShipping: (r: ShippingRates) => Promise<boolean>;
   setContent: (c: SiteContent) => Promise<boolean>;
   setOrderStatus: (id: string, s: OrderStatus) => Promise<boolean>;
-  setReturnStatus: (id: string, s: ReturnStatus) => Promise<boolean>;
+  setReturnStatus: (id: string, s: ReturnStatus, note?: string) => Promise<boolean>;
+  refundReturn: (id: string, amountMinor?: number) => Promise<boolean>;
   setEnquiryStatus: (id: string, s: EnquiryStatus) => Promise<boolean>;
   deleteEnquiry: (id: string) => Promise<boolean>;
   setPreBookingStatus: (id: string, s: PreBookStatus) => Promise<boolean>;
@@ -149,8 +150,8 @@ const createDataStore = (init: InitialData) =>
       // New reviews wait for the admin, so they are not added to the public list here.
       addReview: async (rev) => ok(await api.addReview(rev)),
       addEnquiry: async (e) => ok(await api.addEnquiry(e)),
-      requestReturn: async (orderId, reason) => {
-        const r = await api.requestReturn({ orderId, reason });
+      requestReturn: async (orderId, reason, photos) => {
+        const r = await api.requestReturn({ orderId, reason, photos });
         if (!ok(r)) return false;
         set((s) => ({ returns: [r.data, ...s.returns] }));
         return true;
@@ -217,9 +218,16 @@ const createDataStore = (init: InitialData) =>
         set((s) => ({ orders: s.orders.map((o) => (o.id === id ? r.data : o)) }));
         return true;
       },
-      setReturnStatus: async (id, status) => {
-        if (!ok(await api.setReturnStatus(id, status))) return false;
-        set((s) => ({ returns: s.returns.map((r) => (r.id === id ? { ...r, status } : r)) }));
+      setReturnStatus: async (id, status, note) => {
+        const r = await api.setReturnStatus(id, status, note);
+        if (!ok(r)) return false;
+        set((s) => ({ returns: s.returns.map((x) => (x.id === id ? r.data : x)) }));
+        return true;
+      },
+      refundReturn: async (id, amountMinor) => {
+        const r = await api.refundReturn(id, amountMinor);
+        if (!ok(r)) return false;
+        set((s) => ({ returns: s.returns.map((x) => (x.id === id ? r.data : x)) }));
         return true;
       },
       setEnquiryStatus: async (id, status) => {

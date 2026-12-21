@@ -6,7 +6,7 @@ import type { Book, Category, Order } from "../types";
 import { seedBooks, seedCategories } from "../seed";
 import { shopCurrency, type ShopCurrency } from "../currency";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, normalizeCoupon, normalizeShipping,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, normalizeCoupon, normalizeShipping, returnWindowDays,
   type Coupon, type Customer, type Enquiry, type PreBooking, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
 } from "../shop";
 
@@ -18,6 +18,8 @@ export type Snapshot = {
   currency: ShopCurrency;
   /** True when Stripe Tax adds tax at checkout; false when prices already include all taxes. */
   taxAtCheckout: boolean;
+  /** Days after delivery a return can be requested (RETURN_WINDOW_DAYS). */
+  returnWindowDays: number;
   books: Book[];
   categories: Category[];
   shipping: ShippingRates;
@@ -27,7 +29,7 @@ export type Snapshot = {
 
 /** Used when no database is configured yet: the starting catalogue, read-only. */
 const FALLBACK: Snapshot = {
-  currency: "INR", taxAtCheckout: false, books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
+  currency: "INR", taxAtCheckout: false, returnWindowDays: 7, books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
 };
 
 export async function getSetting<T>(key: "coupons" | "shipping" | "content", fallback: T): Promise<T> {
@@ -92,6 +94,7 @@ async function loadSnapshot(): Promise<Snapshot> {
   return {
     currency: shopCurrency(),
     taxAtCheckout: false,
+    returnWindowDays: 7,
     books: books.map((r) => ({ ...r.data, ...(proof.rating.get(r.data.id) ?? { rating: 0, reviewCount: 0 }), sold: proof.sold.get(r.data.id) ?? 0 })),
     categories: categories.map((r) => r.data),
     shipping,
@@ -105,7 +108,7 @@ const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [ST
 /** Cached catalogue; admin changes clear the cache straight away. */
 export async function getSnapshot(): Promise<Snapshot> {
   // Currency and tax mode are env settings read per request, so a cached catalogue never carries stale ones.
-  const env = { currency: shopCurrency(), taxAtCheckout: process.env.STRIPE_TAX_ENABLED === "true" };
+  const env = { currency: shopCurrency(), taxAtCheckout: process.env.STRIPE_TAX_ENABLED === "true", returnWindowDays: returnWindowDays() };
   if (!dbUsable()) return { ...FALLBACK, ...env };
   try {
     return { ...(await cachedSnapshot()), ...env };

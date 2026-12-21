@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { useShop, useHydrated, useUI, useData } from "@/lib/store";
-import { formatPrice } from "@/lib/currency";
+import { formatMinor, formatPrice } from "@/lib/currency";
 import { cancelMyOrder } from "@/lib/actions";
 import OrderDocuments from "@/components/OrderDocuments";
-import { CUSTOMER_CANCELLABLE } from "@/lib/shop";
+import { CUSTOMER_CANCELLABLE, MAX_RETURN_PHOTOS, returnDeadline } from "@/lib/shop";
 import type { Address, Order, OrderStatus } from "@/lib/types";
 import { EmptyState, PageHero } from "@/components/ui";
 import { Check, Pin, Trash } from "@/components/Icons";
@@ -56,28 +56,85 @@ function CancelBox({ o }: { o: Order }) {
   return <button onClick={go} disabled={busy} className="mt-3 mr-4 text-sm font-semibold text-[#7A2E2E] underline">{busy ? "Cancelling…" : "Cancel order"}</button>;
 }
 
+/** Shrinks a photo to at most 1600 px (JPEG) in the browser, so three photos fit in one upload. */
+async function shrinkPhoto(file: File): Promise<string> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error("Please add JPG, PNG or WebP photos.");
+  if (file.size > 15 * 1024 * 1024) throw new Error("That photo is too large.");
+  const img = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+  canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.82);
+}
+
+const RETURN_STEP_TEXT: Record<string, string> = {
+  Requested: "We're reviewing your request.",
+  Approved: "Approved: we'll email you how to send the books back.",
+  Rejected: "We couldn't accept this return. Reply to our email if you'd like us to look again.",
+  Received: "Your books are back with us; your refund is on its way.",
+  Refunded: "Refunded to your original payment method.",
+};
+
 function ReturnBox({ o }: { o: Order }) {
   const existing = useData((s) => s.returns.find((r) => r.orderId === o.id));
   const requestReturn = useData((s) => s.requestReturn);
+  const windowDays = useData((s) => s.returnWindowDays);
   const toast = useUI((s) => s.toast);
   const [show, setShow] = useState(false);
   const [reason, setReason] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   if (existing)
-    return <p className="mt-3 rounded-xl bg-page px-3 py-2 text-sm">Return {existing.id}: <strong>{existing.status}</strong></p>;
+    return (
+      <div className="mt-3 rounded-xl bg-page px-3 py-2 text-sm">
+        Return {existing.id}: <strong>{existing.status}</strong>
+        {existing.refundMinor ? <> · {formatMinor(existing.refundMinor, o.currency)}</> : null}
+        <span className="block text-xs text-muted">{RETURN_STEP_TEXT[existing.status]}</span>
+      </div>
+    );
   if (o.status !== "Delivered") return null;
-  if (!show) return <button onClick={() => setShow(true)} className="mt-3 text-sm font-semibold text-gold-dark underline">Request a return</button>;
+  const deadline = returnDeadline({ deliveredAt: o.deliveredAt ?? null, createdAt: o.createdAt }, windowDays);
+  if (Date.now() > deadline.getTime()) return <p className="mt-3 text-xs text-muted">The {windowDays}-day return window for this order has closed.</p>;
+  if (!show) return <button onClick={() => setShow(true)} className="mt-3 text-sm font-semibold text-gold-dark underline">Request a return <span className="font-normal text-muted">(until {deadline.toLocaleDateString()})</span></button>;
+  const addPhotos = async (files: FileList | null) => {
+    if (!files) return;
+    try {
+      const next = [...photos];
+      for (const f of Array.from(files).slice(0, MAX_RETURN_PHOTOS - photos.length)) next.push(await shrinkPhoto(f));
+      setPhotos(next);
+    } catch (e) {
+      toast((e as Error).message, { tone: "error" });
+    }
+  };
   return (
     <form
       className="mt-3 space-y-2"
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (reason.trim().length < 5) return toast("Please tell us why you're returning it.", { tone: "error" });
-        requestReturn(o.id, reason.trim()).then((ok) => ok && toast("Return requested. We'll get back to you within 2 working days."));
+        setBusy(true);
+        const ok = await requestReturn(o.id, reason.trim(), photos);
+        setBusy(false);
+        if (ok) toast("Return requested. We'll get back to you within 2 working days.");
       }}
     >
       <label htmlFor={`ret-${o.id}`} className="label">Why are you returning this order?</label>
       <textarea id={`ret-${o.id}`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} className="input" placeholder="e.g. The book arrived damaged" />
-      <div className="flex gap-2"><button className="btn-gold btn-sm">Send request</button><button type="button" onClick={() => setShow(false)} className="btn-ghost btn-sm">Cancel</button></div>
+      <label htmlFor={`retp-${o.id}`} className="label">Photos (optional, up to {MAX_RETURN_PHOTOS})</label>
+      <input id={`retp-${o.id}`} type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={photos.length >= MAX_RETURN_PHOTOS} onChange={(e) => { void addPhotos(e.target.files); e.target.value = ""; }} className="text-sm" />
+      {photos.length > 0 && (
+        <div className="flex gap-2">
+          {photos.map((p, i) => (
+            <span key={i} className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p} alt={`Photo ${i + 1}`} className="h-16 w-16 rounded-lg object-cover" />
+              <button type="button" onClick={() => setPhotos(photos.filter((_, k) => k !== i))} className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-ink text-[10px] text-cream" aria-label={`Remove photo ${i + 1}`}>×</button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="flex gap-2"><button disabled={busy} className="btn-gold btn-sm">{busy ? "Sending…" : "Send request"}</button><button type="button" onClick={() => setShow(false)} className="btn-ghost btn-sm">Cancel</button></div>
     </form>
   );
 }

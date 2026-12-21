@@ -10,7 +10,7 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
-import { ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
+import { RETURN_TRANSITIONS, ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -103,15 +103,33 @@ export function PaymentsSection() {
 }
 
 /* ================= Returns ================= */
-const RETURN_TONE: Record<ReturnStatus, "amber" | "blue" | "red" | "green"> = { Requested: "amber", Approved: "blue", Rejected: "red", Refunded: "green" };
+const RETURN_TONE: Record<ReturnStatus, "amber" | "blue" | "red" | "green"> = { Requested: "amber", Approved: "blue", Rejected: "red", Received: "blue", Refunded: "green" };
 export function ReturnsSection() {
   const returns = useData((s) => s.returns);
   const orders = useData((s) => s.orders);
   const setStatus = useData((s) => s.setReturnStatus);
+  const refund = useData((s) => s.refundReturn);
   const toast = useUI((s) => s.toast);
   if (!returns.length) return <Empty>No return requests. Customers can request a return from their account once an order is delivered.</Empty>;
+  const move = async (r: (typeof returns)[number], v: ReturnStatus) => {
+    let note: string | undefined;
+    if (v === "Received") {
+      note = prompt(`Quality check for ${r.id}: what condition are the books in?`) ?? undefined;
+      if (!note) return;
+    }
+    if (await setStatus(r.id, v, note)) toast(`${r.id} marked ${v}. The customer has been emailed.`);
+  };
+  const doRefund = async (r: (typeof returns)[number], o: (typeof orders)[number] | undefined) => {
+    const left = o ? (o.totalMinor ?? 0) - (o.amountRefundedMinor ?? 0) : 0;
+    const input = prompt(`Refund how much for ${r.id}? (${o?.currency ?? ""}, at most ${(left / 100).toFixed(2)})`, (left / 100).toFixed(2));
+    if (input === null) return;
+    const minor = Math.round(Number(input.replace(",", ".")) * 100);
+    if (!Number.isFinite(minor) || minor <= 0) return toast("Enter an amount above 0.", { tone: "error" });
+    if (!confirm(`Refund ${formatMinor(minor, o?.currency)} through Stripe now?`)) return;
+    if (await refund(r.id, minor === left ? undefined : minor)) toast(`Refund sent to Stripe. A credit note is issued when Stripe confirms.`);
+  };
   return (
-    <Table head={["Return", "Order", "Customer", "Reason", "Amount", "Status"]} min={820}>
+    <Table head={["Return", "Order", "Customer", "Reason & photos", "Amount", "Status"]} min={900}>
       {returns.map((r) => {
         const o = orders.find((x) => x.id === r.orderId);
         return (
@@ -119,18 +137,29 @@ export function ReturnsSection() {
             <td className="p-3"><span className="font-mono font-semibold">{r.id}</span><br /><span className="text-xs text-muted">{fmtDate(r.createdAt)}</span></td>
             <td className="p-3 font-mono">{r.orderId}</td>
             <td className="p-3">{o?.address.name ?? "—"}<br /><span className="text-xs text-muted">{r.email}</span></td>
-            <td className="max-w-[240px] p-3">{r.reason}</td>
-            <td className="p-3 font-semibold">{o ? formatPrice(o.total) : "—"}</td>
+            <td className="max-w-[260px] p-3">
+              {r.reason}
+              {!!r.photos?.length && (
+                <span className="mt-2 flex gap-1.5">
+                  {r.photos.map((p, i) => (
+                    <a key={p} href={p} target="_blank" rel="noopener noreferrer" aria-label={`Photo ${i + 1} of ${r.id}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p} alt="" className="h-12 w-12 rounded object-cover ring-1 ring-ink/10" />
+                    </a>
+                  ))}
+                </span>
+              )}
+              {r.qcNote && <span className="mt-1 block text-xs text-muted">Check: {r.qcNote}</span>}
+            </td>
+            <td className="p-3 font-semibold">{o ? formatMinor(o.totalMinor ?? Math.round(o.total * 100), o.currency) : "—"}{r.refundMinor ? <span className="block text-xs font-normal text-muted">refunded {formatMinor(r.refundMinor, o?.currency)}</span> : null}</td>
             <td className="p-3">
-              <Select
-                variant="compact"
-                label={`Status for ${r.id}`}
-                className="w-36"
-                buttonClassName={clsx("!rounded-full font-semibold", { Requested: "!border-gold", Approved: "!border-[#1F4E79] text-[#1F4E79]", Rejected: "!border-[#B23A3A] text-[#7A2E2E]", Refunded: "!border-[#2F6B3A] text-[#2F6B3A]" }[r.status])}
-                value={r.status}
-                options={Object.keys(RETURN_TONE)}
-                onChange={(v) => setStatus(r.id, v as ReturnStatus).then((ok) => ok && toast(`${r.id} marked ${v}`))}
-              />
+              <Pill tone={RETURN_TONE[r.status]}>{r.status}</Pill>
+              <span className="mt-2 flex flex-wrap gap-2">
+                {RETURN_TRANSITIONS[r.status].filter((v) => v !== "Refunded").map((v) => (
+                  <button key={v} type="button" onClick={() => void move(r, v)} className="text-xs font-semibold underline">{v === "Received" ? "Mark received" : v === "Approved" ? "Approve" : "Reject"}</button>
+                ))}
+                {r.status === "Received" && <button type="button" onClick={() => void doRefund(r, o)} className="text-xs font-semibold text-[#7A2E2E] underline">Refund…</button>}
+              </span>
             </td>
           </tr>
         );

@@ -417,6 +417,30 @@ if (DATABASE_URL) {
   await admin.call("setReviewStatus", rv.data.id, "rejected");
   check("rejecting hides it again", !/aggregateRating/.test(await bookPage()));
 
+  // --- returns: window, photos, approve → received (check note) → Stripe refund
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  check("returns allow at most 3 photos", /up to 3/.test((await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Pages were torn", photos: [PNG, PNG, PNG, PNG] })).error ?? ""));
+  check("return photos must be images", !(await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Pages were torn", photos: ["data:text/html;base64,PGgxPg=="] })).ok);
+  const ret = await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Pages were torn", photos: [PNG, PNG] });
+  check("a return with photos is accepted inside the window", ret.ok && ret.data.status === "Requested" && ret.data.photos?.length === 2, JSON.stringify(ret.error ?? ret.data?.photos));
+  check("…once per order", /already been requested/.test((await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Again please" })).error ?? ""));
+  const old = (await order(new Client(rnd()), { email: buyerEmail })).data; await pay(old);
+  for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", old.id, st);
+  await sql`update orders set delivered_at = now() - interval '10 days' where id = ${old.id}`;
+  check("returns are refused after the 7-day window", /window/.test((await buyer.call("requestReturn", { orderId: old.id, reason: "Changed my mind" })).error ?? ""));
+  const rid2 = ret.data.id;
+  check("a return can't be marked refunded by hand", !(await admin.call("setReturnStatus", rid2, "Refunded")).ok);
+  check("…nor received before it is approved", !(await admin.call("setReturnStatus", rid2, "Received", "Looks fine")).ok);
+  check("guests can't approve returns", !(await new Client(rnd()).call("setReturnStatus", rid2, "Approved")).ok);
+  check("approve", (await admin.call("setReturnStatus", rid2, "Approved")).ok);
+  check("receiving needs a quality-check note", !(await admin.call("setReturnStatus", rid2, "Received")).ok);
+  const recv = await admin.call("setReturnStatus", rid2, "Received", "Both copies back, one torn");
+  check("received with the check note", recv.ok && recv.data.qcNote === "Both copies back, one torn" && !!recv.data.receivedAt);
+  const boRow = (await admin.call("getOrder", bo.data.id)).data;
+  const rr = await admin.call("refundReturn", rid2, 2000);
+  check("refunding a return goes through Stripe and marks it refunded", rr.ok && rr.data.status === "Refunded" && rr.data.refundMinor === 2000 && (await refundsFor(boRow.paymentRef)).some((x) => x.amount === 2000), JSON.stringify(rr.error ?? rr.data));
+  check("each return step is on the order history", ((await admin.call("orderHistory", bo.data.id)).data ?? []).filter((h) => /Return RET-/.test(h.note ?? "") || /return RET-/.test(h.note ?? "")).length >= 3);
+
   // --- customer cancels from My Orders (before packing): paid → full refund; stock back
   await admin.call("patchBook", bookId, { stock: 20 });
   const cpaid = (await order(new Client(rnd()), { email: buyerEmail, items: [{ id: bookId, qty: 2 }] })).data; await pay(cpaid);
@@ -433,6 +457,7 @@ if (DATABASE_URL) {
   check("a packed order can't be cancelled by the customer", /being packed|on its way/.test((await buyer.call("cancelMyOrder", cpacked.id)).error ?? ""));
 
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
+  await sql`delete from returns where email like 'smoke+%@example.com'`;
   await sql`delete from invoices where order_id in (select id from orders where email like 'smoke+%@example.com')`;
   await sql`delete from orders where email like 'smoke+%@example.com'`;
   await sql`delete from users where email like 'smoke+%@example.com'`;

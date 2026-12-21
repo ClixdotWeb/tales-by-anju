@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, trackingUrl, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -180,4 +180,15 @@ test("failed deliveries and returns to origin", () => {
     assert.equal(canTransition(from, to), true, `${from} → ${to}`);
   for (const [from, to] of [["Returned to origin", "Delivered"], ["Returned to origin", "Confirmed"], ["Packed", "Delivery failed"], ["Delivered", "Delivery failed"], ["Delivery failed", "Cancelled"]])
     assert.equal(canTransition(from, to), false, `${from} → ${to}`);
+});
+
+test("returns: window from delivery, steps in order", () => {
+  assert.equal(returnWindowDays({}), 7);
+  assert.equal(returnWindowDays({ RETURN_WINDOW_DAYS: "14" }), 14);
+  assert.equal(returnWindowDays({ RETURN_WINDOW_DAYS: "-1" }), 7);
+  assert.equal(returnDeadline({ deliveredAt: "2027-01-01T00:00:00Z", createdAt: "2026-12-20T00:00:00Z" }, 7).toISOString(), "2027-01-08T00:00:00.000Z");
+  assert.equal(returnDeadline({ deliveredAt: null, createdAt: "2026-12-01T00:00:00Z" }, 7).toISOString(), "2026-12-31T00:00:00.000Z");
+  assert.deepEqual(RETURN_TRANSITIONS.Requested, ["Approved", "Rejected"]);
+  assert.deepEqual(RETURN_TRANSITIONS.Approved, ["Received"]);
+  assert.deepEqual(RETURN_TRANSITIONS.Rejected, []);
 });
