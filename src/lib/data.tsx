@@ -61,6 +61,7 @@ export interface DataState extends InitialData {
   setPreBookingStatus: (id: string, s: PreBookStatus) => Promise<boolean>;
   deletePreBooking: (id: string) => Promise<boolean>;
   setReviewStatus: (id: string, s: ReviewStatus) => Promise<boolean>;
+  replyToReview: (id: string, text: string) => Promise<boolean>;
   deleteReview: (id: string) => Promise<boolean>;
 }
 
@@ -257,6 +258,12 @@ const createDataStore = (init: InitialData) =>
           allReviews: s.allReviews.map((x) => (x.id === id ? r.data : x)),
           reviews: status === "approved" ? [r.data, ...s.reviews.filter((x) => x.id !== id)] : s.reviews.filter((x) => x.id !== id),
         }));
+        return true;
+      },
+      replyToReview: async (id, text) => {
+        const r = await api.replyToReview(id, text);
+        if (!ok(r)) return false;
+        set((s) => ({ allReviews: s.allReviews.map((x) => (x.id === id ? r.data : x)), reviews: s.reviews.map((x) => (x.id === id ? r.data : x)) }));
         return true;
       },
       deleteReview: async (id) => {

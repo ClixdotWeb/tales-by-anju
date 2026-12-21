@@ -103,6 +103,8 @@ export const orders = pgTable(
     amountRefundedMinor: integer("amount_refunded_minor").notNull().default(0),
     /** Set while a chargeback is open (Stripe dispute status, e.g. "needs_response"). */
     disputeStatus: text("dispute_status"),
+    /** When the "how did you like your books?" email went out (once per order). */
+    reviewRequestedAt: timestamp("review_requested_at", { withTimezone: true }),
     /** Set when the parcel is handed to the carrier ("Mark shipped"). */
     carrier: text("carrier"),
     trackingNumber: text("tracking_number"),

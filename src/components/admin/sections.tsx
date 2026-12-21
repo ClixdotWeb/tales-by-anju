@@ -478,6 +478,7 @@ export function ReviewsSection() {
   const catalog = useCatalog();
   const del = useData((s) => s.deleteReview);
   const setStatus = useData((s) => s.setReviewStatus);
+  const reply = useData((s) => s.replyToReview);
   const toast = useUI((s) => s.toast);
   if (!reviews.length) return <Empty>No customer reviews yet. Reviews from customers who received a book appear here for you to approve.</Empty>;
   const pending = reviews.filter((r) => r.status === "pending").length;
@@ -498,9 +499,12 @@ export function ReviewsSection() {
               </div>
               {b && <Link href={`/book/${b.slug}`} className="text-xs text-muted hover:underline">on {b.titleEn ?? b.title}</Link>}
               <p className="mt-1 text-sm text-ink/85">{r.text}</p>
+              {!!r.photos?.length && <span className="mt-2 flex gap-1.5">{r.photos.map((p) => <a key={p} href={p} target="_blank" rel="noopener noreferrer">{/* eslint-disable-next-line @next/next/no-img-element */}<img src={p} alt="" className="h-12 w-12 rounded object-cover" /></a>)}</span>}
+              {r.reply && <p className="mt-2 rounded-lg bg-page px-3 py-2 text-xs"><strong>Your reply:</strong> {r.reply.text}</p>}
               <div className="mt-2 flex gap-2">
                 {r.status !== "approved" && <button onClick={async () => { if (await setStatus(r.id, "approved")) toast("Review approved: it's now on the site"); }} className="btn-gold btn-sm">Approve</button>}
                 {r.status !== "rejected" && <button onClick={async () => { if (await setStatus(r.id, "rejected")) toast("Review rejected", { tone: "info" }); }} className="btn-ghost btn-sm">Reject</button>}
+                <button onClick={async () => { const t = prompt("Public reply under this review (leave empty to remove):", r.reply?.text ?? ""); if (t !== null && (await reply(r.id, t))) toast(t.trim() ? "Reply saved" : "Reply removed"); }} className="btn-ghost btn-sm">{r.reply ? "Edit reply" : "Reply"}</button>
               </div>
             </div>
             <button onClick={async () => { if (confirm("Delete this review?") && (await del(r.id))) toast("Review deleted", { tone: "info" }); }} className="icon-btn h-8 w-8 shrink-0 text-[#7A2E2E]" aria-label={`Delete review by ${r.name}`}><Trash size={16} /></button>

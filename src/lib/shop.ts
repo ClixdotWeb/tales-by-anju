@@ -192,7 +192,19 @@ export type PreBooking = {
 export const REVIEW_STATUSES = ["pending", "approved", "rejected"] as const;
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 /** `status` and `verified` come from the reviews table columns. Only approved reviews are ever sent to visitors. */
-export type Review = { id: string; bookId: string; name: string; rating: number; text: string; date: string; status?: ReviewStatus; verified?: boolean };
+export type Review = {
+  id: string; bookId: string; name: string; rating: number; text: string; date: string; status?: ReviewStatus; verified?: boolean;
+  /** Up to 3 photo URLs. */
+  photos?: string[];
+  /** The shop's public answer. */
+  reply?: { text: string; at: string };
+};
+export const MAX_REVIEW_PHOTOS = 3;
+/** Days after delivery the review request email goes out (REVIEW_REQUEST_DAYS, default 5). */
+export const reviewRequestDays = (env: Record<string, string | undefined> = typeof process === "undefined" ? {} : process.env) => {
+  const n = Number(env.REVIEW_REQUEST_DAYS);
+  return Number.isInteger(n) && n > 0 && n <= 60 ? n : 5;
+};
 export type Customer = { name: string; email: string; createdAt: string };
 
 export type ShippingMethod = { id: string; label: string; eta: string; price: number };

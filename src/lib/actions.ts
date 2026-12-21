@@ -32,7 +32,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_REVIEW_PHOTOS, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -429,7 +429,7 @@ export async function abandonCheckout(orderId: string) {
  * Reviews come only from signed-in customers (with a confirmed email) who have a Delivered order containing the
  * book, one per customer per book. They start "pending" and are public only after the admin approves them.
  */
-export async function addReview(input: { bookId: string; name: string; rating: number; text: string }) {
+export async function addReview(input: { bookId: string; name: string; rating: number; text: string; photos?: string[] }) {
   return act<Review>(async () => {
     const me = await getCurrentUser();
     if (!me) throw new UserError("Please log in to write a review. Reviews are from customers who bought the book.");
@@ -444,6 +444,10 @@ export async function addReview(input: { bookId: string; name: string; rating: n
     if (!bought) throw new UserError("Only customers who have received this book can review it.");
     const [already] = await db().select({ id: t.reviews.id }).from(t.reviews).where(and(eq(t.reviews.userId, me.id), eq(t.reviews.bookId, bookId))).limit(1);
     if (already) throw new UserError("You've already reviewed this book.");
+    const rawPhotos = Array.isArray(input.photos) ? input.photos : [];
+    if (rawPhotos.length > MAX_REVIEW_PHOTOS) throw new UserError(`You can add up to ${MAX_REVIEW_PHOTOS} photos.`);
+    if (rawPhotos.some((p) => typeof p !== "string" || !p.startsWith("data:image/"))) throw new UserError("Please add photos as JPG, PNG or WebP images.");
+    const photos = (await Promise.all(rawPhotos.map((p) => storeImage(p)))).filter((p): p is string => !!p);
     const r: Review = {
       id: crypto.randomUUID(), bookId,
       name: str(input.name, "Name", { max: 60 }) || me.name,
@@ -452,6 +456,7 @@ export async function addReview(input: { bookId: string; name: string; rating: n
       date: new Date().toISOString(),
       status: "pending",
       verified: true,
+      ...(photos.length ? { photos } : {}),
     };
     try {
       await db().insert(t.reviews).values({ id: r.id, bookId, data: r, userId: me.id, status: "pending", verified: true });
@@ -1070,6 +1075,20 @@ export async function setReviewStatus(id: string, status: ReviewStatus) {
     if (!r) throw new UserError("That review no longer exists.");
     refresh();
     return { ...r.data, status: r.status, verified: r.verified };
+  });
+}
+
+/** The shop's public reply under a review (empty text removes it). */
+export async function replyToReview(id: string, text: string) {
+  return act<Review>(async () => {
+    await requireAdmin();
+    const [r] = await db().select().from(t.reviews).where(eq(t.reviews.id, String(id))).limit(1);
+    if (!r) throw new UserError("That review no longer exists.");
+    const body = str(text, "Reply", { max: 1000 });
+    const data: Review = { ...r.data, reply: body ? { text: body, at: new Date().toISOString() } : undefined };
+    await db().update(t.reviews).set({ data }).where(eq(t.reviews.id, r.id));
+    refresh();
+    return { ...data, status: r.status, verified: r.verified };
   });
 }
 

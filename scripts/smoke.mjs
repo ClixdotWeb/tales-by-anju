@@ -45,6 +45,7 @@ let n = 0; const rnd = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor
 let failed = 0;
 const check = (name, cond, detail = "") => { console.log(`${cond ? "PASS" : "FAIL"}  ${name}${cond ? "" : "  → " + detail}`); if (!cond) failed++; };
 const run = Date.now().toString(36);
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const addr = { name: "Smoke Tester", phone: "+91 90000 11111", line1: "1 Test Street", line2: "", city: "Kochi", state: "Kerala", postcode: "682001", country: "India" };
 
 // --- headers and 404s
@@ -405,7 +406,8 @@ if (DATABASE_URL) {
   const bo = await order(new Client(rnd()), { email: buyerEmail });
   await pay(bo.data);
   for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", bo.data.id, st);
-  const rv = await buyer.call("addReview", review);
+  check("reviews take at most 3 photos", /up to 3/.test((await buyer.call("addReview", { ...review, photos: [PNG, PNG, PNG, PNG] })).error ?? ""));
+  const rv = await buyer.call("addReview", { ...review, photos: [PNG] });
   check("a customer who received the book can review it; it starts pending and verified", rv.ok && rv.data.status === "pending" && rv.data.verified === true, JSON.stringify(rv));
   check("…but only once per book", /already reviewed/.test((await buyer.call("addReview", review)).error ?? ""));
   bp = await bookPage();
@@ -414,11 +416,13 @@ if (DATABASE_URL) {
   check("admin can approve", (await admin.call("setReviewStatus", rv.data.id, "approved")).ok);
   bp = await bookPage();
   check("approved review is public with a computed rating and the verified label", /"aggregateRating":\{"@type":"AggregateRating","ratingValue":4,"reviewCount":1\}/.test(bp) && bp.includes(review.text) && /\\"verified\\":true|"verified":true/.test(bp), (bp.match(/"aggregateRating":\{[^}]*\}/) ?? ["no rating"])[0]);
+  check("review photos are stored", rv.data.photos?.length === 1 && /^(\/uploads\/|https:\/\/res\.cloudinary\.com\/)/.test(rv.data.photos[0]), JSON.stringify(rv.data.photos));
+  check("guests can't reply to reviews", !(await new Client(rnd()).call("replyToReview", rv.data.id, "Hi")).ok);
+  check("admin replies publicly", (await admin.call("replyToReview", rv.data.id, "Thank you for reading with us!")).ok && (await bookPage()).includes("Thank you for reading with us!"));
   await admin.call("setReviewStatus", rv.data.id, "rejected");
   check("rejecting hides it again", !/aggregateRating/.test(await bookPage()));
 
   // --- returns: window, photos, approve → received (check note) → Stripe refund
-  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
   check("returns allow at most 3 photos", /up to 3/.test((await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Pages were torn", photos: [PNG, PNG, PNG, PNG] })).error ?? ""));
   check("return photos must be images", !(await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Pages were torn", photos: ["data:text/html;base64,PGgxPg=="] })).ok);
   const ret = await buyer.call("requestReturn", { orderId: bo.data.id, reason: "Pages were torn", photos: [PNG, PNG] });
@@ -440,6 +444,18 @@ if (DATABASE_URL) {
   const rr = await admin.call("refundReturn", rid2, 2000);
   check("refunding a return goes through Stripe and marks it refunded", rr.ok && rr.data.status === "Refunded" && rr.data.refundMinor === 2000 && (await refundsFor(boRow.paymentRef)).some((x) => x.amount === 2000), JSON.stringify(rr.error ?? rr.data));
   check("each return step is on the order history", ((await admin.call("orderHistory", bo.data.id)).data ?? []).filter((h) => /Return RET-/.test(h.note ?? "") || /return RET-/.test(h.note ?? "")).length >= 3);
+
+  // --- review request email: once per order, REVIEW_REQUEST_DAYS after delivery
+  if (process.env.CRON_SECRET) {
+    await sql`update orders set delivered_at = now() - interval '6 days', review_requested_at = null where id = ${bo.data.id}`;
+    const cronCall = () => fetch(`${BASE}/api/cron/review-requests`, { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+    check("review-request job refuses without the secret", (await fetch(`${BASE}/api/cron/review-requests`, { method: "POST" })).status === 401);
+    const first = await (await cronCall()).json();
+    const [{ at }] = await sql`select review_requested_at as at from orders where id = ${bo.data.id}`;
+    const second = await (await cronCall()).json();
+    const [{ at: at2 }] = await sql`select review_requested_at as at from orders where id = ${bo.data.id}`;
+    check("review request sent once for an order delivered 6 days ago", first.sent >= 1 && !!at && String(at) === String(at2) && second.sent === 0, JSON.stringify({ first, second }));
+  }
 
   // --- customer cancels from My Orders (before packing): paid → full refund; stock back
   await admin.call("patchBook", bookId, { stock: 20 });

@@ -550,3 +550,20 @@ export function customerCancelShopEmail(o: Order, refunded: boolean): Email {
   const html = layout({ subject, preview: note.slice(0, 90), signoff: false, sections: [heading("Order cancelled", subject), callout(esc(note)), `<div style="padding-top:8px;">${button(url("/admin"), "Open in admin")}</div>`] });
   return { subject, html, text: `${subject}\n\n${note}\n\nOpen in admin: ${url("/admin")}` };
 }
+
+/* ================= Review requests ================= */
+/** "How did you like your books?" — sent once, a few days after delivery. */
+export function reviewRequestEmail(o: Order, books: { title: string; url: string }[]): Email {
+  const subject = `How did you like your books, ${firstName(o.address.name)}?`;
+  const intro = "We hope your books arrived safely and that you're enjoying them. A short review helps other readers choose, and helps a small bookshop like ours a lot.";
+  const html = layout({
+    subject,
+    preview: "A short review helps other readers choose.",
+    sections: [
+      heading(`Order ${o.id}`, subject, esc(intro)),
+      ...books.map((b) => `<div style="padding:6px 0;">${button(b.url, `Review “${b.title}”`)}</div>`),
+      paragraph(esc("Only customers who bought a book can review it, so your review appears with a “Verified purchase” label.")),
+    ],
+  });
+  return { subject, html, text: `${subject}\n\n${intro}\n\n${books.map((b) => `Review “${b.title}”: ${b.url}`).join("\n")}\n\n${textFooter()}` };
+}
