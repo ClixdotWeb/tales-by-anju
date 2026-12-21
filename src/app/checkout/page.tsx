@@ -9,7 +9,7 @@ import { shippingAfterCoupon } from "@/lib/shop";
 import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { shopCurrency } from "@/lib/currency";
-import { Breadcrumbs, EmptyState } from "@/components/ui";
+import { Breadcrumbs, EmptyState, TaxNote } from "@/components/ui";
 import CouponBox from "@/components/cart/CouponBox";
 import Select from "@/components/Select";
 import { Shield, ChevronLeft } from "@/components/Icons";
@@ -188,7 +188,7 @@ export default function CheckoutPage() {
             <div className="flex justify-between"><dt>Shipping</dt><dd>{shipping === 0 ? "Free" : price(shipping)}</dd></div>
             <div className="flex justify-between border-t border-ink/10 pt-3 text-lg font-bold"><dt>Total</dt><dd className="font-serif">{price(total)}</dd></div>
           </dl>
-          <p className="mt-2 text-xs text-muted">Prices are in {shopCurrency()}. On the secure payment page you may be offered your own currency.</p>
+          <p className="mt-2 text-xs text-muted"><TaxNote /> Prices are in {shopCurrency()}. On the secure payment page you may be offered your own currency.</p>
           <button disabled={busy} className="btn-gold mt-6 w-full py-3.5 text-base">
             {busy ? "Opening secure payment…" : `Continue to payment · ${price(total)}`}
           </button>

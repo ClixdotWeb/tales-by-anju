@@ -18,6 +18,7 @@ import Carousel from "../Carousel";
 import BookCover from "../BookCover";
 import { Compare, Heart, Share, Truck, WhatsApp, Shield, Pen, Check } from "../Icons";
 import Reviews from "./Reviews";
+import { TaxNote } from "../ui";
 
 /* ---------- Image gallery with hover zoom & thumbnails ---------- */
 function ImageGallery({ book }: { book: Book }) {
@@ -260,7 +261,7 @@ export default function ProductDetail({ book: seed, related, byAuthor }: { book:
           </div>
 
           <Price book={book} large className="mt-6" />
-          <p className="mt-1 text-xs text-muted">Prices include taxes. Shipping is calculated at checkout.</p>
+          <p className="mt-1 text-xs text-muted"><TaxNote /> Shipping is calculated at checkout.</p>
           <p className={clsx("mt-4 flex items-center gap-2 text-sm font-semibold", stockLine.c)}><span className="h-2 w-2 rounded-full bg-current" /> {stockLine.t}</p>
 
           <dl className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">

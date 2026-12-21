@@ -45,8 +45,9 @@ export async function markPaid(session: Stripe.Checkout.Session): Promise<string
       await tx.update(t.orders).set({ paymentStatus: "paid", paidAt, paymentRef: piId(session.payment_intent), paymentProvider: "stripe", data }).where(eq(t.orders.id, o.id));
       return { kind: "paid-after-cancel" as const, status: o.status };
     }
+    // With Stripe Tax the customer paid our total plus tax: record both, so refunds and invoices use what was charged.
     const [next] = await tx.update(t.orders)
-      .set({ status: "Confirmed", paymentStatus: "paid", paidAt, paymentRef: piId(session.payment_intent), paymentProvider: "stripe", paymentExpiresAt: null, data: { ...data, status: "Confirmed" } })
+      .set({ status: "Confirmed", paymentStatus: "paid", paidAt, paymentRef: piId(session.payment_intent), paymentProvider: "stripe", paymentExpiresAt: null, taxMinor, totalMinor: o.totalMinor + taxMinor, data: { ...data, status: "Confirmed" } })
       .where(eq(t.orders.id, o.id)).returning(orderCols);
     await tx.insert(t.orderEvents).values({ orderId: o.id, fromStatus: o.status, toStatus: "Confirmed", actorType: "system", note: "Payment received (Stripe)" });
     return { kind: "paid" as const, order: toOrder(next) };

@@ -88,6 +88,7 @@ export interface Order {
   paidAt?: string | null;
   deliveredAt?: string | null;
   totalMinor?: number;
+  taxMinor?: number;
   amountRefundedMinor?: number;
   disputeStatus?: string | null;
   paymentFlag?: string | null;

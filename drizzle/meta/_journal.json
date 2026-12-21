@@ -71,6 +71,13 @@
       "when": 1797851911011,
       "tag": "0009_stripe_webhook",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797852756011,
+      "tag": "0010_order_tax",
+      "breakpoints": true
     }
   ]
 }

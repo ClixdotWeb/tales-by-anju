@@ -4,6 +4,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { Star, ChevronRight } from "./Icons";
 import { usePrice } from "@/lib/hooks";
+import { useData } from "@/lib/data";
 import type { Book } from "@/lib/types";
 import { discountPct } from "@/lib/books";
 
@@ -146,4 +147,10 @@ export function EmptyState({ title, text, cta }: { title: string; text?: string;
       {cta && <Link href={cta.href} className="btn-gold mt-6">{cta.label}</Link>}
     </div>
   );
+}
+
+/** "Prices include all applicable taxes", or, with Stripe Tax on, that tax is added at payment. */
+export function TaxNote() {
+  const atCheckout = useData((s) => s.taxAtCheckout);
+  return <>{atCheckout ? "Tax is calculated at payment for your address." : "Prices include all applicable taxes."}</>;
 }

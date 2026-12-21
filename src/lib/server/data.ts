@@ -16,6 +16,8 @@ export const STORE_TAG = "store";
 export type Snapshot = {
   /** SHOP_CURRENCY: every price on the site is in this currency. */
   currency: ShopCurrency;
+  /** True when Stripe Tax adds tax at checkout; false when prices already include all taxes. */
+  taxAtCheckout: boolean;
   books: Book[];
   categories: Category[];
   shipping: ShippingRates;
@@ -25,7 +27,7 @@ export type Snapshot = {
 
 /** Used when no database is configured yet: the starting catalogue, read-only. */
 const FALLBACK: Snapshot = {
-  currency: "INR", books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
+  currency: "INR", taxAtCheckout: false, books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
 };
 
 export async function getSetting<T>(key: "coupons" | "shipping" | "content", fallback: T): Promise<T> {
@@ -89,6 +91,7 @@ async function loadSnapshot(): Promise<Snapshot> {
   ]);
   return {
     currency: shopCurrency(),
+    taxAtCheckout: false,
     books: books.map((r) => ({ ...r.data, ...(proof.rating.get(r.data.id) ?? { rating: 0, reviewCount: 0 }), sold: proof.sold.get(r.data.id) ?? 0 })),
     categories: categories.map((r) => r.data),
     shipping,
@@ -101,13 +104,14 @@ const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [ST
 
 /** Cached catalogue; admin changes clear the cache straight away. */
 export async function getSnapshot(): Promise<Snapshot> {
-  if (!dbUsable()) return { ...FALLBACK, currency: shopCurrency() };
+  // Currency and tax mode are env settings read per request, so a cached catalogue never carries stale ones.
+  const env = { currency: shopCurrency(), taxAtCheckout: process.env.STRIPE_TAX_ENABLED === "true" };
+  if (!dbUsable()) return { ...FALLBACK, ...env };
   try {
-    // The currency is read per request (it's an env setting, not shop data), so a cached catalogue never carries a stale one.
-    return { ...(await cachedSnapshot()), currency: shopCurrency() };
+    return { ...(await cachedSnapshot()), ...env };
   } catch (e) {
     console.error("[db] Couldn't load the catalogue, showing the starting catalogue instead:", (e as Error).message);
-    return { ...FALLBACK, currency: shopCurrency() };
+    return { ...FALLBACK, ...env };
   }
 }
 
@@ -116,17 +120,17 @@ export async function getSnapshot(): Promise<Snapshot> {
 export const orderCols = {
   data: t.orders.data, status: t.orders.status, paymentStatus: t.orders.paymentStatus, paymentProvider: t.orders.paymentProvider,
   paymentRef: t.orders.paymentRef, paidAt: t.orders.paidAt, currency: t.orders.currency, deliveredAt: t.orders.deliveredAt,
-  totalMinor: t.orders.totalMinor, amountRefundedMinor: t.orders.amountRefundedMinor, disputeStatus: t.orders.disputeStatus,
+  totalMinor: t.orders.totalMinor, taxMinor: t.orders.taxMinor, amountRefundedMinor: t.orders.amountRefundedMinor, disputeStatus: t.orders.disputeStatus,
   paymentFlag: t.orders.paymentFlag, stripeSessionId: t.orders.stripeSessionId,
 };
 type OrderRow = {
   data: Order; status: Order["status"]; paymentStatus: Order["paymentStatus"]; paymentProvider: string | null; paymentRef: string | null; paidAt: Date | null;
-  currency: string; deliveredAt: Date | null; totalMinor: number; amountRefundedMinor: number; disputeStatus: string | null; paymentFlag: string | null; stripeSessionId: string | null;
+  currency: string; deliveredAt: Date | null; totalMinor: number; taxMinor: number; amountRefundedMinor: number; disputeStatus: string | null; paymentFlag: string | null; stripeSessionId: string | null;
 };
 export const toOrder = (r: OrderRow): Order => ({
   ...r.data, status: r.status, paymentStatus: r.paymentStatus, paymentProvider: r.paymentProvider, paymentRef: r.paymentRef,
   paidAt: r.paidAt?.toISOString() ?? null, currency: r.currency, deliveredAt: r.deliveredAt?.toISOString() ?? null,
-  totalMinor: r.totalMinor, amountRefundedMinor: r.amountRefundedMinor, disputeStatus: r.disputeStatus, paymentFlag: r.paymentFlag, stripeSessionId: r.stripeSessionId,
+  totalMinor: r.totalMinor, taxMinor: r.taxMinor, amountRefundedMinor: r.amountRefundedMinor, disputeStatus: r.disputeStatus, paymentFlag: r.paymentFlag, stripeSessionId: r.stripeSessionId,
 });
 
 export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[]; couponUses: Record<string, number>; allReviews: Review[] };

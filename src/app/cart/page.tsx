@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { abandonCheckout } from "@/lib/actions";
 import { useCartLines, useShop, useHydrated } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
-import { Breadcrumbs, EmptyState, QtyStepper } from "@/components/ui";
+import { Breadcrumbs, EmptyState, QtyStepper, TaxNote } from "@/components/ui";
 import { FreeShippingBar } from "@/components/CartDrawer";
 import CouponBox from "@/components/cart/CouponBox";
 import { Trash, ChevronLeft, Shield } from "@/components/Icons";
@@ -94,6 +94,7 @@ export default function CartPage() {
               <div className="flex justify-between text-muted"><dt>Shipping</dt><dd>Calculated at checkout</dd></div>
               <div className="flex justify-between border-t border-ink/10 pt-3 text-lg font-bold"><dt>Estimated total</dt><dd className="font-serif">{price(subtotal - discount)}</dd></div>
             </dl>
+            <p className="mt-2 text-xs text-muted"><TaxNote /></p>
             <Link href="/checkout" className="btn-gold mt-6 w-full py-3">Proceed to checkout</Link>
             <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-muted"><Shield size={14} /> Secure test-mode checkout</p>
           </aside>

@@ -195,6 +195,7 @@ await admin.call("patchBook", bookId, { stock: 3 });
 const claimed = await order(new Client(rnd()), { paymentMethod: "Paid in full" });
 check("order amounts are stored as integer minor units with the shop currency", good.data?.amounts?.total === 14900 && good.data?.amounts?.subtotal === 10000 && good.data?.currency === (process.env.SHOP_CURRENCY || "INR"), JSON.stringify(good.data?.amounts));
 const homeCur = await (await fetch(BASE + "/")).text();
+check("without Stripe Tax the site says prices include all taxes", (await (await fetch(`${BASE}/book/smoke-${run}`)).text()).includes("Prices include all applicable taxes") === (process.env.STRIPE_TAX_ENABLED !== "true"));
 check("no currency switcher or indicative conversions on the site", !/aria-label="Currency"|amounts are estimates/.test(homeCur));
 check("new orders start with payment status 'pending'", good.data?.paymentStatus === "pending" && good.data?.currency === "INR", JSON.stringify(good.data?.paymentStatus));
 check("an unpaid order can't be packed", /hasn't been paid/.test((await admin.call("setOrderStatus", good.data.id, "Packed")).error ?? ""));

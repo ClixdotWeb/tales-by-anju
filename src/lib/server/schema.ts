@@ -97,6 +97,8 @@ export const orders = pgTable(
     stripeSessionId: text("stripe_session_id"),
     /** Unpaid orders are released (stock back, Cancelled) after this time if no payment arrives. */
     paymentExpiresAt: timestamp("payment_expires_at", { withTimezone: true }),
+    /** Tax Stripe Tax added at checkout (minor units; 0 when prices include tax). Included in total_minor once paid. */
+    taxMinor: integer("tax_minor").notNull().default(0),
     /** Total refunded so far, in minor units (from Stripe's charge.refunded). */
     amountRefundedMinor: integer("amount_refunded_minor").notNull().default(0),
     /** Set while a chargeback is open (Stripe dispute status, e.g. "needs_response"). */
