@@ -66,13 +66,15 @@ src/lib/                    store.ts (Zustand + localStorage), books.ts (catalog
 - **Contact details:** `src/lib/site.ts` (email, phone, address, social links) and `NEXT_PUBLIC_WHATSAPP_NUMBER`.
 - **Policies:** the template text lives in `src/app/policies/[slug]/page.tsx`. Have it reviewed by a legal professional before launch.
 
-## Payments (not connected yet)
+## Payments (Stripe)
 
-- No payment gateway is connected. `CHECKOUT_ENABLED` (server env, default `false`) keeps online checkout off: the checkout page
-  asks customers to order on WhatsApp or by email, and `placeOrder` refuses orders on the server.
-- With `CHECKOUT_ENABLED=true` (test environments only) orders are saved with `payment_status = pending`; nothing is charged.
-- When a gateway is added: create the payment on the server, mark the order `paid` only from a signature-verified webhook,
-  and fill `payment_provider`, `payment_ref` and `paid_at`.
+- Stripe hosted Checkout. The server prices the order from the database, reserves the stock and creates the Checkout
+  Session; the order becomes **paid** only from Stripe's signed webhook (`/api/stripe/webhook`). Unpaid orders are
+  released after 30 + 15 minutes by `/api/cron/expire-orders`.
+- Refunds (admin, or a customer cancelling before packing) go through the Stripe Refund API; invoices and credit notes
+  are PDFs at `/api/invoices/<number>`.
+- `CHECKOUT_ENABLED=false` keeps online checkout off. In production, `true` refuses to start without valid Stripe keys.
+- Testing, Stripe CLI and test cards: see `docs/STRIPE_TESTING.md`.
 
 ## What still needs doing before launch
 

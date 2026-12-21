@@ -5,7 +5,9 @@
  *   npm run build && npm start            (in another terminal; with SMTP and Cloudinary unset)
  *   ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:smoke
  *
- * The server must run with CHECKOUT_ENABLED=true (orders are refused otherwise). With CHECKOUT_DISABLED_CHECK=1
+ * The server must run with CHECKOUT_ENABLED=true and fake Stripe TEST settings pointing at scripts/fake-stripe.mjs
+ * (STRIPE_API_BASE=http://localhost:12111, sk_/pk_test_ keys, STRIPE_WEBHOOK_SECRET and CRON_SECRET also given to this
+ * script). See docs/STRIPE_TESTING.md. With CHECKOUT_DISABLED_CHECK=1
  * it instead only checks that a server started WITHOUT that flag refuses orders.
  *
  * Env:  BASE_URL (default http://localhost:3000)   ADMIN_EMAIL / ADMIN_PASSWORD   DATABASE_URL (optional: also
