@@ -4,7 +4,8 @@
 // Real books. Sources: cover images, ISBNs and most page counts come from Open Library
 // (https://openlibrary.org, covers via covers.openlibrary.org). ISBNs may belong to a different
 // edition than the cover shown. Descriptions are original short summaries.
-// DEMO VALUES to replace with the shop's own: price, compareAt, rating, reviewCount, stock, sold,
+// DEMO VALUES to replace with the shop's own: price, compareAt, stock,
+// (rating, reviewCount in the table below are NOT written: ratings and sales come from real reviews and orders)
 // status/releaseDate (pre-orders are "new print run" arrivals) and the "signed" flag.
 import fs from "node:fs";
 
@@ -111,8 +112,6 @@ const books = BOOKS.map((b, i) => {
     format: b.format,
     price: b.price,
     compareAt: b.compareAt ?? null,
-    rating: b.rating,
-    reviewCount: b.reviewCount,
     stock: b.stock,
     status,
     isNew: b.tags.includes("new"),
@@ -125,7 +124,6 @@ const books = BOOKS.map((b, i) => {
     publishedAt: b.publishedAt,
     releaseDate: status === "preorder" ? b.releaseDate : null,
     isbn: b.isbn ?? "Not listed",
-    sold: Math.round(b.reviewCount * 9 + ((i * 13) % 50)),
     coverId: b.coverId,
     cover: `/covers/${b.slug}.jpg`,
     backCover: `/covers/${b.slug}-back.webp`,

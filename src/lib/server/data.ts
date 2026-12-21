@@ -1,5 +1,5 @@
 import { unstable_cache } from "next/cache";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, dbUsable } from "./db";
 import * as t from "./schema";
 import type { Book, Category, Order } from "../types";
@@ -31,18 +31,43 @@ export async function getSetting<T>(key: "coupons" | "shipping" | "content", fal
   return (r[0]?.value as T) ?? fallback;
 }
 
+/** Reviews shown to the public. */
+export const publicReview = sql`true`;
+
+/**
+ * Social proof is computed, never stored: ratings and review counts from published reviews, "sold" from paid orders.
+ * Whatever rating/reviewCount/sold a book's JSON still holds (old demo numbers) is ignored.
+ */
+async function loadSocialProof() {
+  const d = db();
+  const [ratings, sold] = await Promise.all([
+    d.select({ bookId: t.reviews.bookId, avg: sql<string>`avg((${t.reviews.data}->>'rating')::numeric)`, n: sql<number>`count(*)::int` })
+      .from(t.reviews).where(publicReview).groupBy(t.reviews.bookId),
+    d.execute<{ id: string; qty: number }>(sql`
+      select item->>'id' as id, sum((item->>'qty')::int)::int as qty
+      from ${t.orders}, jsonb_array_elements(${t.orders.data}->'items') as item
+      where ${t.orders.status} <> 'Cancelled' and ${t.orders.paymentStatus} in ('paid', 'partially_refunded')
+      group by 1`),
+  ]);
+  return {
+    rating: new Map(ratings.map((r) => [r.bookId, { rating: Math.round(Number(r.avg) * 10) / 10, reviewCount: r.n }])),
+    sold: new Map([...sold].map((r) => [r.id, Number(r.qty)])),
+  };
+}
+
 async function loadSnapshot(): Promise<Snapshot> {
   const d = db();
-  const [books, categories, coupons, shipping, content, reviews] = await Promise.all([
+  const [books, categories, coupons, shipping, content, reviews, proof] = await Promise.all([
     d.select({ data: t.books.data }).from(t.books).where(eq(t.books.deleted, false)).orderBy(asc(t.books.position), asc(t.books.createdAt)),
     d.select({ data: t.categories.data }).from(t.categories).orderBy(asc(t.categories.position), asc(t.categories.createdAt)),
     getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
     getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
     getSetting<SiteContent>("content", DEFAULT_CONTENT),
-    d.select({ data: t.reviews.data }).from(t.reviews).orderBy(desc(t.reviews.createdAt)).limit(500),
+    d.select({ data: t.reviews.data }).from(t.reviews).where(publicReview).orderBy(desc(t.reviews.createdAt)).limit(500),
+    loadSocialProof(),
   ]);
   return {
-    books: books.map((r) => r.data),
+    books: books.map((r) => ({ ...r.data, ...(proof.rating.get(r.data.id) ?? { rating: 0, reviewCount: 0 }), sold: proof.sold.get(r.data.id) ?? 0 })),
     categories: categories.map((r) => r.data),
     coupons: coupons.filter((c) => c.active),
     shipping,

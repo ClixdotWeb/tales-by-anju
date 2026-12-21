@@ -308,7 +308,7 @@ export async function placeOrder(input: PlaceOrderInput) {
       await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o, paymentStatus: "pending", currency: o.currency });
       for (const l of lines) {
         const stock = l.tracked ? l.book.stock - l.qty : l.book.stock;
-        const data: Book = { ...l.book, stock, status: l.tracked ? stockStatus(l.book, stock) : l.book.status, sold: l.book.sold + l.qty };
+        const data: Book = { ...l.book, stock, status: l.tracked ? stockStatus(l.book, stock) : l.book.status };
         await tx.update(t.books).set({ data, updatedAt: new Date() }).where(eq(t.books.id, l.book.id));
       }
       return o;
@@ -448,7 +448,8 @@ function removeUnusedImages(...urls: (string | undefined | null)[]) {
 
 /* ================= Admin: books ================= */
 const BOOK_TEXT = ["title", "titleEn", "author", "authorSlug", "category", "description", "descriptionMl", "publisher", "publishedAt", "releaseDate", "isbn"] as const;
-const BOOK_NUM = ["price", "compareAt", "rating", "reviewCount", "stock", "pages", "sold", "coverRatio"] as const;
+// rating, reviewCount and sold are not editable: they are computed from real reviews and paid orders.
+const BOOK_NUM = ["price", "compareAt", "stock", "pages", "coverRatio"] as const;
 
 /** Image addresses must be a site path or an https link, never something like javascript:. */
 function imageUrl(v: string | undefined) {
@@ -460,7 +461,7 @@ function imageUrl(v: string | undefined) {
 async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
   const out: Partial<Book> = {};
   for (const k of BOOK_TEXT) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : String(p[k]).slice(0, k.startsWith("description") ? 10_000 : 300);
-  const LIMITS: Record<(typeof BOOK_NUM)[number], [number, number]> = { price: [1, 1_000_000], compareAt: [0, 1_000_000], rating: [0, 5], reviewCount: [0, 1_000_000], stock: [0, 1_000_000], pages: [0, 100_000], sold: [0, 10_000_000], coverRatio: [0.2, 5] };
+  const LIMITS: Record<(typeof BOOK_NUM)[number], [number, number]> = { price: [1, 1_000_000], compareAt: [0, 1_000_000], stock: [0, 1_000_000], pages: [0, 100_000], coverRatio: [0.2, 5] };
   for (const k of BOOK_NUM) if (k in p) {
     if (p[k] == null) { (out as Record<string, unknown>)[k] = null; continue; }
     const n = Number(p[k]);
@@ -468,7 +469,7 @@ async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
     if (!Number.isFinite(n)) throw new UserError(`${k} must be a number.`);
     if (k === "price" && n < 1) throw new UserError("Price must be at least ₹1.");
     const v = Math.min(hi, Math.max(lo, n));
-    (out as Record<string, unknown>)[k] = ["rating", "coverRatio"].includes(k) ? v : Math.round(v);
+    (out as Record<string, unknown>)[k] = k === "coverRatio" ? v : Math.round(v);
   }
   if (p.language && ["Malayalam", "English", "Hindi"].includes(p.language)) out.language = p.language;
   if (p.format && ["Paperback", "Hardcover", "eBook"].includes(p.format)) out.format = p.format;
@@ -513,7 +514,7 @@ export async function addBook(book: Book) {
     let slug = String(book.slug || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 80) || `book-${Date.now()}`;
     const taken = await db().select({ id: t.books.id }).from(t.books).where(eq(t.books.slug, slug)).limit(1);
     if (taken.length) slug += `-${Date.now().toString(36)}`;
-    const data = { ...book, ...clean, id: `n${Date.now().toString(36)}${crypto.randomInt(10, 99)}`, slug } as Book;
+    const data = { ...book, ...clean, rating: 0, reviewCount: 0, sold: 0, id: `n${Date.now().toString(36)}${crypto.randomInt(10, 99)}`, slug } as Book;
     await db().insert(t.books).values({ id: data.id, slug, data, position: 100_000 });
     refresh();
     return data;
@@ -644,7 +645,7 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
           const [b] = await tx.select().from(t.books).where(eq(t.books.id, it.id)).for("update").limit(1);
           if (!b || b.data.status === "preorder" || b.data.format === "eBook") continue;
           const stock = Math.max(0, b.data.stock + delta * it.qty);
-          await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock), sold: Math.max(0, b.data.sold - delta * it.qty) } }).where(eq(t.books.id, it.id));
+          await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock) } }).where(eq(t.books.id, it.id));
         }
       }
       // delivered_at starts the return window, so it is stamped the moment the order becomes Delivered.

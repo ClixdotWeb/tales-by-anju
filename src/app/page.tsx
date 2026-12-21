@@ -6,7 +6,7 @@ import Hero from "@/components/home/Hero";
 import { TopCategoriesRow } from "@/components/CategoryLists";
 import BookShelf from "@/components/home/BookShelf";
 import Countdown from "@/components/home/Countdown";
-import Testimonials from "@/components/home/Testimonials";
+import Testimonials, { type Testimonial } from "@/components/home/Testimonials";
 import Marquee from "@/components/Marquee";
 import Carousel from "@/components/Carousel";
 import ProductCard from "@/components/ProductCard";
@@ -19,7 +19,13 @@ import { Instagram, Pen } from "@/components/Icons";
 import { site } from "@/lib/site";
 
 export default async function HomePage() {
-  const { books } = await getSnapshot();
+  const { books, reviews } = await getSnapshot();
+  // Testimonials are real published reviews (4★ and up); with none, the section is left out.
+  const testimonials: Testimonial[] = reviews
+    .filter((r) => r.rating >= 4 && r.text.length >= 20)
+    .map((r) => ({ id: r.id, name: r.name, text: r.text, rating: r.rating, book: books.find((b) => b.id === r.bookId)?.titleEn ?? books.find((b) => b.id === r.bookId)?.title ?? "" }))
+    .filter((r) => r.book)
+    .slice(0, 6);
   const recent = byTag(books, "recent").sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)).slice(0, 6);
   const favourites = byTag(books, "favourite").sort((a, b) => b.rating - a.rating).slice(0, 8);
   const signed = books.filter((b) => b.signed);
@@ -31,7 +37,7 @@ export default async function HomePage() {
     <>
       <Hero />
 
-      <Marquee items={["500+ Authors", "1000+ Titles", "Fresh Reads & Timeless Favourites", "Trusted Home for Malayalam Books", "Shipping Worldwide"]} />
+      <Marquee items={["Malayalam & English Books", "Fresh Reads & Timeless Favourites", "A Home for Malayalam Books", "Wrapped by Hand", "Shipping Worldwide"]} />
 
       {/* Top categories: simple round photos, all in one row on desktop */}
       <section className="section container" aria-labelledby="cats-h">
@@ -100,16 +106,18 @@ export default async function HomePage() {
         </Carousel>
       </section>
 
-      {/* Testimonials */}
-      <section className="section bg-page/60" aria-labelledby="t-h">
-        <div className="container">
-          <Reveal className="text-center">
-            <p className="eyebrow">Kind words</p>
-            <h2 id="t-h" className="section-title mt-1">From our readers</h2>
-          </Reveal>
-          <Reveal className="mt-6"><Testimonials /></Reveal>
-        </div>
-      </section>
+      {/* Testimonials: real published reviews only */}
+      {testimonials.length > 0 && (
+        <section className="section bg-page/60" aria-labelledby="t-h">
+          <div className="container">
+            <Reveal className="text-center">
+              <p className="eyebrow">Kind words</p>
+              <h2 id="t-h" className="section-title mt-1">From our readers</h2>
+            </Reveal>
+            <Reveal className="mt-6"><Testimonials items={testimonials} /></Reveal>
+          </div>
+        </section>
+      )}
 
       {/* Instagram strip */}
       <section className="section container" aria-labelledby="ig-h">

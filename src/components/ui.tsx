@@ -8,7 +8,8 @@ import type { Book } from "@/lib/types";
 import { discountPct } from "@/lib/books";
 
 export function Stars({ rating, count, size = 14, className }: { rating: number; count?: number; size?: number; className?: string }) {
-  if (!rating) return <span className={clsx("text-xs text-muted", className)}>No reviews yet</span>;
+  // No reviews: show nothing rather than empty stars.
+  if (!rating) return null;
   return (
     <span className={clsx("inline-flex items-center gap-1", className)}>
       <span className="inline-flex" role="img" aria-label={`Rated ${rating.toFixed(1)} out of 5`}>

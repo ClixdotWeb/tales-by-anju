@@ -1,8 +1,11 @@
 import raw from "@data/books.json";
 import type { Book, Category } from "./types";
 
-/** Starting catalogue. Only used to fill an empty database the first time the app starts. */
-export const seedBooks = raw as Book[];
+/**
+ * Starting catalogue (demo data). Only used to fill an empty development database, or production with SEED_DEMO=true.
+ * It carries no ratings, review counts or sales: those are always computed from real reviews and paid orders.
+ */
+export const seedBooks = (raw as Omit<Book, "rating" | "reviewCount" | "sold">[]).map((b) => ({ ...b, rating: 0, reviewCount: 0, sold: 0 }) as Book);
 
 export const seedCategories: Category[] = [
   { slug: "novels", name: "Novels", nameMl: "നോവലുകൾ", blurb: "Long, immersive stories to live inside." },

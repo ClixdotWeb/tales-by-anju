@@ -5,22 +5,17 @@ import { useEffect, useState } from "react";
 import { Stars } from "../ui";
 import { ChevronLeft, ChevronRight } from "../Icons";
 
-const REVIEWS = [
-  { name: "Aswathy R.", place: "Thrissur", text: "My order arrived in two days, wrapped in brown paper with a handwritten note. It felt like a gift from a friend.", rating: 5 },
-  { name: "Daniel K.", place: "Leeds, UK", text: "Finding Malayalam books in the UK used to be a struggle. Tales by Anju ships faster than I expected and their curation is lovely.", rating: 5 },
-  { name: "Shabna M.", place: "Dubai", text: "My signed copy of Goat Days is now the prize of my shelf. Great communication on WhatsApp too.", rating: 5 },
-  { name: "Rahul P.", place: "Bengaluru", text: "I bought picture books for my nephew, and the Malayalam ones are now his favourites. Great selection for kids.", rating: 4 },
-  { name: "Meenakshi S.", place: "Toronto", text: "Pre-ordered the new print of The Discovery of India the minute it was announced. The countdown on the site had me checking every day!", rating: 5 },
-];
+/** A real, published customer review. The home page passes these in; with none the section isn't shown. */
+export type Testimonial = { id: string; name: string; text: string; rating: number; book: string };
 
-export default function Testimonials() {
+export default function Testimonials({ items: REVIEWS }: { items: Testimonial[] }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (paused) return;
     const t = setInterval(() => setI((n) => (n + 1) % REVIEWS.length), 6000);
     return () => clearInterval(t);
-  }, [paused]);
+  }, [paused, REVIEWS.length]);
   const r = REVIEWS[i];
   const go = (d: number) => setI((n) => (n + d + REVIEWS.length) % REVIEWS.length);
 
@@ -29,12 +24,12 @@ export default function Testimonials() {
       <span aria-hidden className="font-serif text-8xl leading-none text-gold/50">“</span>
       <div className="relative min-h-[200px] sm:min-h-[170px]" aria-live="polite">
         <AnimatePresence mode="wait">
-          <motion.figure key={i} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.4 }}>
+          <motion.figure key={r.id} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -16 }} transition={{ duration: 0.4 }}>
             <blockquote className="font-serif text-xl leading-relaxed md:text-2xl">{r.text}</blockquote>
             <figcaption className="mt-5 flex flex-col items-center gap-1">
               <Stars rating={r.rating} />
               <span className="font-semibold">{r.name}</span>
-              <span className="text-sm text-muted">{r.place}</span>
+              <span className="text-sm text-muted">on {r.book}</span>
             </figcaption>
           </motion.figure>
         </AnimatePresence>

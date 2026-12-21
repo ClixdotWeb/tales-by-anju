@@ -6,19 +6,14 @@ import { useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { Stars } from "../ui";
 import { Star } from "../Icons";
 
-const SAMPLE = [
-  { name: "Anitha", text: "Beautifully written. I finished it in one sitting and then started again.", rating: 5 },
-  { name: "George", text: "Lovely edition, well bound, and it arrived quickly. Highly recommend.", rating: 4 },
-  { name: "Nisha", text: "The characters stayed with me for days. A gentle, moving read.", rating: 5 },
-];
-
 export default function Reviews({ book }: { book: Book }) {
   const all = useData((s) => s.reviews);
   const hydrated = useHydrated((s) => s.hydrated);
   const addReview = useData((s) => s.addReview);
   const user = useData((s) => s.user);
   const toast = useUI((s) => s.toast);
-  const mine = useMemo(() => (hydrated ? all.filter((r) => r.bookId === book.id) : []), [all, book.id, hydrated]);
+  // Only real, published reviews: the server sends nothing else.
+  const list = useMemo(() => all.filter((r) => r.bookId === book.id), [all, book.id]);
   const [rating, setRating] = useState(0);
   const [hover, setHover] = useState(0);
   const [name, setName] = useState("");
@@ -34,8 +29,6 @@ export default function Reviews({ book }: { book: Book }) {
     toast("Thanks for your review!");
   };
 
-  const sample = book.reviewCount ? SAMPLE : [];
-  const list = [...mine.map((r) => ({ ...r, mine: true })), ...sample.map((s, i) => ({ ...s, id: `s${i}`, mine: false, date: "" }))];
 
   return (
     <div className="grid gap-10 md:grid-cols-[1fr_1fr]">
@@ -43,7 +36,7 @@ export default function Reviews({ book }: { book: Book }) {
         {book.reviewCount > 0 && (
           <div className="mb-6 flex items-center gap-4">
             <span className="font-serif text-5xl font-bold">{book.rating.toFixed(1)}</span>
-            <div><Stars rating={book.rating} size={18} /><p className="text-sm text-muted">Based on {book.reviewCount + mine.length} reviews</p></div>
+            <div><Stars rating={book.rating} size={18} /><p className="text-sm text-muted">Based on {book.reviewCount} review{book.reviewCount === 1 ? "" : "s"}</p></div>
           </div>
         )}
         {list.length === 0 ? <p className="text-muted">No reviews yet. Be the first to share your thoughts.</p> : (
@@ -52,7 +45,7 @@ export default function Reviews({ book }: { book: Book }) {
               <li key={r.id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-ink/5">
                 <div className="flex items-center justify-between"><strong>{r.name}</strong><Stars rating={r.rating} size={13} /></div>
                 <p className="mt-1 text-sm text-ink/80">{r.text}</p>
-                {r.mine && <p className="mt-1 text-xs text-muted">Your review · {new Date(r.date).toLocaleDateString()}</p>}
+                {hydrated && <p className="mt-1 text-xs text-muted">{new Date(r.date).toLocaleDateString()}</p>}
               </li>
             ))}
           </ul>

@@ -21,7 +21,7 @@ export default function ComparePage() {
 
   const rows: [string, (b: Book) => ReactNode][] = [
     ["Price", (b) => <span className="font-semibold">{price(b.price)}{b.compareAt && <s className="ml-2 text-xs text-muted">{price(b.compareAt)}</s>}</span>],
-    ["Rating", (b) => <Stars rating={b.rating} count={b.reviewCount} />],
+    ["Rating", (b) => (b.reviewCount ? <Stars rating={b.rating} count={b.reviewCount} /> : <span className="text-sm text-muted">No reviews yet</span>)],
     ["Author", (b) => b.author],
     ["Category", (b) => cats.find((c) => c.slug === b.category)?.name],
     ["Language", (b) => b.language],

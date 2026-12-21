@@ -66,7 +66,12 @@ function ok<T>(r: Result<T>): r is { ok: true; data: T } {
 
 const createDataStore = (init: InitialData) =>
   createStore<DataState>()((set, get) => {
-    const upsertBook = (b: Book) => set((s) => ({ books: s.books.some((x) => x.id === b.id) ? s.books.map((x) => (x.id === b.id ? b : x)) : [...s.books, b] }));
+    // Ratings, review counts and sales are computed by the server's catalogue query, so an edit keeps the ones already shown.
+    const upsertBook = (b: Book) => set((s) => {
+      const old = s.books.find((x) => x.id === b.id);
+      if (!old) return { books: [...s.books, { ...b, rating: 0, reviewCount: 0, sold: 0 }] };
+      return { books: s.books.map((x) => (x.id === b.id ? { ...b, rating: old.rating, reviewCount: old.reviewCount, sold: old.sold } : x)) };
+    });
     return {
       ...init,
       orders: [],

@@ -27,7 +27,7 @@ export default function AboutPage() {
           </nav>
           <h1 id="about-h" className="mt-6 max-w-2xl text-5xl font-bold leading-[1.1] md:text-6xl">About Tales by Anju</h1>
           <ul className="mt-8 flex flex-wrap gap-3 text-sm">
-            {["Read before it's shelved", "Wrapped by hand", "Shipped to 30+ countries"].map((t) => (
+            {["Read before it's shelved", "Wrapped by hand", "Shipped worldwide"].map((t) => (
               <li key={t} className="rounded-full bg-white/10 px-4 py-2 font-medium text-cream ring-1 ring-white/20 backdrop-blur-sm">{t}</li>
             ))}
           </ul>
@@ -85,13 +85,6 @@ export default function AboutPage() {
         </Stagger>
       </section>
 
-      <section className="container pb-16">
-        <Reveal className="grid gap-6 rounded-4xl bg-ink p-10 text-center text-cream sm:grid-cols-4">
-          {[["500+", "Authors"], ["1000+", "Titles"], ["30+", "Countries"], ["25k", "Happy readers"]].map(([n, l]) => (
-            <div key={l}><p className="font-serif text-5xl font-bold text-gold">{n}</p><p className="mt-1 text-sm text-cream/70">{l}</p></div>
-          ))}
-        </Reveal>
-      </section>
     </>
   );
 }

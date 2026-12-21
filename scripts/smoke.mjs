@@ -115,7 +115,19 @@ for (let i = 0; i < 8; i++) {
   if (o.ok && (await stockNow()) !== before - 1) lost++;
 }
 check("admin price edits during orders never lose a sale", lost === 0, `${lost} of 8 rounds lost the stock change`);
-check("admin edit rejects price 0, rating 99, javascript: cover", !(await admin.call("patchBook", bookId, { price: 0 })).ok && (await admin.call("patchBook", bookId, { rating: 99 })).data?.rating === 5 && !(await admin.call("patchBook", bookId, { cover: "javascript:alert(1)" })).ok);
+check("admin edit rejects price 0 and a javascript: cover", !(await admin.call("patchBook", bookId, { price: 0 })).ok && !(await admin.call("patchBook", bookId, { cover: "javascript:alert(1)" })).ok);
+const faked = await admin.call("patchBook", bookId, { rating: 5, reviewCount: 999, sold: 5000 });
+check("admin can't type in a rating, review count or sales figure", faked.ok && faked.data.rating !== 5 && faked.data.reviewCount !== 999 && faked.data.sold !== 5000, JSON.stringify({ r: faked.data?.rating, n: faked.data?.reviewCount, s: faked.data?.sold }));
+
+// --- social proof is real: no sample reviews, fake ratings or invented testimonials
+const bookPage = async () => (await fetch(`${BASE}/book/smoke-${run}`)).text();
+let bp = await bookPage();
+check("a book with no reviews shows no rating and no sample reviews", !/aggregateRating/.test(bp) && !/Beautifully written/.test(bp) && !/Based on \d+ review/.test(bp));
+const rv = await new Client(rnd()).call("addReview", { bookId, name: "Smoke", rating: 4, text: "A real review written by the smoke test." });
+bp = await bookPage();
+check("rating and review count come from real reviews", rv.ok && /"aggregateRating":\{"@type":"AggregateRating","ratingValue":4,"reviewCount":1\}/.test(bp), rv.error ?? (bp.match(/"aggregateRating":\{[^}]*\}/) ?? ["none"])[0]);
+const homeHtml = await (await fetch(BASE + "/")).text();
+check("no hard-coded testimonials or invented counts on the home page", !/Aswathy R\.|Daniel K\./.test(homeHtml) && !/500\+ Authors|25k/.test(homeHtml));
 
 // --- accounts
 const email = `smoke+victim${run}@example.com`;
@@ -148,6 +160,7 @@ if (DATABASE_URL) {
   await sql`delete from orders where email like 'smoke+%@example.com'`;
   await sql`delete from users where email like 'smoke+%@example.com'`;
   await sql`delete from subscribers where email like 'smoke+%@example.com'`;
+  await sql`delete from reviews where book_id = ${bookId}`;
   await sql`delete from books where slug = ${"smoke-" + run}`;
   await sql.end();
 } else {
