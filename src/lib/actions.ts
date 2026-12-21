@@ -13,6 +13,7 @@ import * as t from "./server/schema";
 import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
 import { AWAITING_PAYMENT, checkoutEnabled, randomId } from "./payment";
 import { hashPassword, verifyPassword } from "./server/password";
+import { MAX_PASSWORD, MIN_PASSWORD, minPasswordFor } from "./passwordRules";
 import { STORE_TAG, couponUses, getSetting, loadAdminState, loadCoupons, loadCustomerState, orderCols, toOrder, type AdminState } from "./server/data";
 import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
@@ -89,7 +90,7 @@ export async function register(input: { name: string; email: string; password: s
   return act<User>(async () => {
     const name = str(input.name, "Name", { min: 2, max: 80 });
     const e = email(input.email);
-    const password = str(input.password, "Password", { min: 8, max: 72 });
+    const password = str(input.password, "Password", { min: MIN_PASSWORD, max: MAX_PASSWORD });
     await rateLimit("register", 10, 60 * 60_000);
     const exists = await db().select({ id: t.users.id }).from(t.users).where(eq(t.users.email, e)).limit(1);
     if (exists.length) throw new UserError("An account with this email already exists. Try logging in.");
@@ -135,9 +136,10 @@ export async function requestPasswordReset(input: { email: string }) {
 export async function resetPassword(input: { token: string; password: string }) {
   return act<User>(async () => {
     await rateLimit("reset-use", 10, 60 * 60_000);
-    const password = str(input.password, "Password", { min: 8, max: 72 });
     const tok = await findEmailToken(String(input.token ?? ""), "reset");
     if (!tok) throw new UserError("This link has expired or was already used. Please ask for a new one.");
+    const [owner] = await db().select({ role: t.users.role }).from(t.users).where(eq(t.users.id, tok.userId)).limit(1);
+    const password = str(input.password, "Password", { min: minPasswordFor(owner?.role), max: MAX_PASSWORD });
     const [u] = await db().update(t.users)
       .set({ passwordHash: await hashPassword(password), emailVerifiedAt: sql`coalesce(${t.users.emailVerifiedAt}, now())` })
       .where(and(eq(t.users.id, tok.userId), eq(t.users.email, tok.email))).returning();
@@ -168,7 +170,7 @@ export async function updateAccount(input: { name?: string; email?: string; pass
       patch.emailVerifiedAt = null;
     }
     if (input.password) {
-      patch.passwordHash = await hashPassword(str(input.password, "New password", { min: 8, max: 72 }));
+      patch.passwordHash = await hashPassword(str(input.password, "New password", { min: minPasswordFor(me.role), max: MAX_PASSWORD }));
       // Log out every other device when the password changes.
       await db().delete(t.sessions).where(eq(t.sessions.userId, me.id));
       await createSession(me.id);

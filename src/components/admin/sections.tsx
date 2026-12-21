@@ -9,6 +9,7 @@ import {
   PREBOOK_STATUSES, type Coupon, type EnquiryStatus, type PreBookStatus, type PreBookType, type ReturnStatus, type ShippingRates, useData,
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
+import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
 import { SHIP_SCOPES, countsAsRevenue, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { formatPrice } from "@/lib/currency";
 import Select from "../Select";
@@ -639,7 +640,7 @@ export function SettingsSection() {
     e.preventDefault();
     if (name.trim().length < 2) return setErr("Enter your name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setErr("Enter a valid email.");
-    if (pw && pw.length < 8) return setErr("New password must be at least 8 characters.");
+    if (pw && pw.length < MIN_ADMIN_PASSWORD) return setErr(`The admin password must be at least ${MIN_ADMIN_PASSWORD} characters.`);
     if (pw !== pw2) return setErr("The two passwords don\x27t match.");
     if ((pw || email.trim().toLowerCase() !== user.email) && !current) return setErr("Enter your current password to change your email or password.");
     const res = await update({ name: name.trim(), email, password: pw || undefined, currentPassword: current || undefined });
@@ -656,7 +657,7 @@ export function SettingsSection() {
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div><label htmlFor="st-name" className="label">Name</label><input id="st-name" value={name} onChange={(e) => setName(e.target.value)} className="input" /></div>
           <div><label htmlFor="st-email" className="label">Login email</label><input id="st-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input" /></div>
-          <div><label htmlFor="st-pw" className="label">New password (leave empty to keep)</label><input id="st-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="input" /></div>
+          <div><label htmlFor="st-pw" className="label">New password, {MIN_ADMIN_PASSWORD}+ characters (leave empty to keep)</label><input id="st-pw" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} className="input" /></div>
           <div className="sm:col-span-2"><label htmlFor="st-cur" className="label">Current password (needed to change email or password)</label><input id="st-cur" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} className="input" /></div>
           <div><label htmlFor="st-pw2" className="label">Repeat new password</label><input id="st-pw2" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} className="input" /></div>
         </div>

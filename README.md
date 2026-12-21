@@ -24,7 +24,7 @@ Requires Node 20.9 or newer (tested on Node 24). The first build downloads Googl
 ### Test accounts and data
 
 The shop uses PostgreSQL (set `DATABASE_URL`). On first start it creates the tables, loads the starting catalogue, and creates the admin from
-`ADMIN_EMAIL` / `ADMIN_PASSWORD` (at least 8 characters; use a long, unique one). There is no built-in demo login.
+`ADMIN_EMAIL` / `ADMIN_PASSWORD` (at least 12 characters; use a long, unique one). There is no built-in demo login.
 
 | What | Value |
 |---|---|

@@ -72,6 +72,7 @@ for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]],
 // --- admin + throw-away book
 const admin = new Client(rnd());
 check("admin can log in", (await admin.call("login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).ok);
+check("the admin password must be at least 12 characters", /at least 12/.test((await admin.call("updateAccount", { password: "elevenchars", currentPassword: ADMIN_PASSWORD })).error ?? ""));
 const nb = await admin.call("addBook", { id: "x", slug: "smoke-" + run, title: "SMOKE " + run, titleEn: "SMOKE " + run, author: "Smoke", authorSlug: "smoke", category: "novels", description: "x", price: 100, stock: 3, status: "in_stock", format: "Paperback", language: "English", cover: "/covers/placeholder.svg", rating: 0, reviewCount: 0, sold: 0, tags: [], isNew: false, signed: false });
 check("admin can add a book", nb.ok, nb.error);
 const bookId = nb.data?.id;

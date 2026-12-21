@@ -59,7 +59,7 @@ export function ResetPasswordForm({ token }: { token: string }) {
     toast("Your password has been changed.");
     window.location.assign("/account"); // full reload so the whole site sees the new login
   };
-  return shell("Choose a new password", "Use at least 8 characters.",
+  return shell("Choose a new password", "Use at least 8 characters (12 for the shop admin).",
     <form onSubmit={submit} noValidate className="mt-6 space-y-4">
       <div><label htmlFor="rp-pass" className="label">New password</label><input id="rp-pass" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="input" /></div>
       {error && <p role="alert" className="text-sm text-[#7A2E2E]">{error} <Link href="/forgot-password" className="underline">Ask for a new link</Link></p>}

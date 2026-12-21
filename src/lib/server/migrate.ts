@@ -7,7 +7,11 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { books, categories, sessions, settings, users } from "./schema";
 import { seedBooks, seedCategories } from "../seed";
 import { DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING } from "../shop";
-import { hashPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
+import { MAX_PASSWORD, MIN_ADMIN_PASSWORD } from "../passwordRules";
+
+/** settings row remembering which ADMIN_RESET_PASSWORD was already applied (email + bcrypt hash, never the password). */
+const RESET_MARKER = "admin_password_reset";
 import { seedDemoAllowed } from "./seedPolicy";
 
 const seedReason = () => (process.env.NODE_ENV !== "production" ? `NODE_ENV=${process.env.NODE_ENV ?? "unset"}` : "SEED_DEMO=true");
@@ -63,29 +67,41 @@ async function run(d: ReturnType<typeof drizzle<typeof schema>>) {
 
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
-  // One-off recovery: ADMIN_RESET_PASSWORD=true sets ADMIN_EMAIL's password to ADMIN_PASSWORD (creating or
-  // promoting the account if needed) and logs out its other sessions. Remove the variable again afterwards.
+  const strong = !!password && password.length >= MIN_ADMIN_PASSWORD && password.length <= MAX_PASSWORD;
+  // One-off recovery: ADMIN_RESET_PASSWORD=true sets ADMIN_EMAIL's password to ADMIN_PASSWORD (creating or promoting
+  // the account if needed) and logs out its sessions. It is applied ONCE per email+password: a bcrypt hash of what was
+  // applied is kept in settings, so later restarts with the variable still set change nothing (and say so).
   if (process.env.ADMIN_RESET_PASSWORD === "true") {
-    if (!email || !password || password.length < 8) {
-      console.warn("[db] ADMIN_RESET_PASSWORD is set but ADMIN_EMAIL / ADMIN_PASSWORD (8+ characters) are missing; nothing changed.");
+    if (!email || !strong) {
+      console.warn(`[admin] ADMIN_RESET_PASSWORD is set but ADMIN_EMAIL / ADMIN_PASSWORD (${MIN_ADMIN_PASSWORD}+ characters) are missing or too short; nothing changed.`);
     } else {
-      const passwordHash = await hashPassword(password);
-      const [u] = await d.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
-      if (u) {
-        await d.update(users).set({ role: "admin", passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, u.id));
-        await d.delete(sessions).where(eq(sessions.userId, u.id));
+      const [marker] = await d.select({ value: settings.value }).from(settings).where(eq(settings.key, RESET_MARKER)).limit(1);
+      const done = marker?.value as { email?: string; hash?: string; at?: string } | undefined;
+      if (done?.email === email && done.hash && (await verifyPassword(password, done.hash))) {
+        console.warn(`[admin] ADMIN_RESET_PASSWORD was already applied for ${email} on ${done.at}; ignoring it. Remove ADMIN_RESET_PASSWORD from the environment.`);
       } else {
-        await d.insert(users).values({ email, name: "Anju", passwordHash, role: "admin", emailVerifiedAt: new Date() });
+        const passwordHash = await hashPassword(password);
+        await d.transaction(async (tx) => {
+          const [u] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+          if (u) {
+            await tx.update(users).set({ role: "admin", passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, u.id));
+            await tx.delete(sessions).where(eq(sessions.userId, u.id));
+          } else {
+            await tx.insert(users).values({ email, name: "Anju", passwordHash, role: "admin", emailVerifiedAt: new Date() });
+          }
+          const value = { email, hash: passwordHash, at: new Date().toISOString() };
+          await tx.insert(settings).values({ key: RESET_MARKER, value }).onConflictDoUpdate({ target: settings.key, set: { value } });
+        });
+        console.warn(`[admin] Admin password reset for ${email} (applied once; later restarts will ignore it). Remove ADMIN_RESET_PASSWORD from the environment now.`);
       }
-      console.warn(`[db] admin password reset for ${email}. Remove ADMIN_RESET_PASSWORD from the environment now.`);
     }
     return;
   }
 
   const admins = await d.select({ id: users.id }).from(users).where(eq(users.role, "admin")).limit(1);
   if (!admins.length) {
-    if (!email || !password || password.length < 8) {
-      console.warn("[db] No admin account yet. Set ADMIN_EMAIL and ADMIN_PASSWORD (8+ characters) and restart.");
+    if (!email || !strong) {
+      console.warn(`[db] No admin account yet. Set ADMIN_EMAIL and ADMIN_PASSWORD (${MIN_ADMIN_PASSWORD}+ characters) and restart.`);
       return;
     }
     const existing = await d.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
