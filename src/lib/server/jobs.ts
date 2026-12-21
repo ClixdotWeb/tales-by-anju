@@ -2,8 +2,8 @@ import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import * as t from "./schema";
 import { orderCols, toOrder } from "./data";
-import { sendMailLater } from "./mail";
-import { cartReminderEmail, reviewRequestEmail } from "./emailTemplates";
+import { sendMailLater, shopInbox } from "./mail";
+import { cartReminderEmail, lowStockEmail, reviewRequestEmail } from "./emailTemplates";
 import { cartReminderDue, reviewRequestDays } from "../shop";
 import { site } from "../site";
 
@@ -76,4 +76,18 @@ export async function unsubscribe(email: string, token: string) {
   if (!email || !token) return;
   await db().update(t.subscribers).set({ unsubscribedAt: new Date() })
     .where(and(eq(t.subscribers.email, email.trim().toLowerCase()), eq(t.subscribers.unsubscribeToken, token), isNull(t.subscribers.unsubscribedAt)));
+}
+
+/** Books at or below LOW_STOCK_THRESHOLD (default 10) that are still for sale (not pre-orders or eBooks). */
+export const lowStockThreshold = () => {
+  const n = Number(process.env.LOW_STOCK_THRESHOLD);
+  return Number.isInteger(n) && n >= 0 && n <= 1000 ? n : 10;
+};
+export async function sendLowStockEmail() {
+  const limit = lowStockThreshold();
+  const rows = await db().select({ id: t.books.id, data: t.books.data }).from(t.books).where(eq(t.books.deleted, false));
+  const low = rows.map((r) => r.data).filter((b) => b.status !== "preorder" && b.format !== "eBook" && b.stock <= limit).sort((a, b) => a.stock - b.stock);
+  if (!low.length) return { low: 0, sent: false };
+  sendMailLater({ to: shopInbox(), ...lowStockEmail(low.map((b) => ({ title: b.titleEn ?? b.title, stock: b.stock, isbn: b.isbn })), limit) });
+  return { low: low.length, sent: true };
 }

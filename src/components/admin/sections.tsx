@@ -10,7 +10,7 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
-import { RETURN_TRANSITIONS, ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
+import { RETURN_TRANSITIONS, opsMetrics, ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -539,6 +539,10 @@ export function ReportsSection() {
   const live = orders.filter(countsAsRevenue);
   // Paid money minus refunds, per currency the orders were charged in (the main figures use the shop currency).
   const perCurrency = revenueByCurrency(orders);
+  const returns = useData((s) => s.returns);
+  const couponUses = useData((s) => s.couponUses);
+  const coupons = useData((s) => s.adminCoupons);
+  const ops = opsMetrics(orders, returns);
   const main = perCurrency[shopCurrency()] ?? { netMinor: 0, orders: 0, refundedMinor: 0 };
   const revenue = main.netMinor / 100;
   const units = live.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
@@ -559,6 +563,20 @@ export function ReportsSection() {
         <Stat label="Average order" value={formatPrice(main.orders ? Math.round((revenue / main.orders) * 100) / 100 : 0)} />
         <Stat label="Books sold" value={units} />
       </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Returns" value={`${ops.returnsPct}%`} note={`${ops.returns} of ${ops.delivered} delivered orders`} />
+        <Stat label="Returned to origin (RTO)" value={`${ops.rtoPct}%`} note={`${ops.rto} of ${ops.shipped} shipped`} />
+        <Stat label="Refunded" value={Object.entries(ops.refundedMinor).map(([c, v]) => formatMinor(v, c)).join(" + ") || formatPrice(0)} />
+        <Stat label="Coupon uses" value={Object.values(couponUses).reduce((a, b) => a + b, 0)} note="not counting cancelled orders" />
+      </div>
+      {Object.keys(couponUses).length > 0 && (
+        <Table head={["Coupon", "Uses", "Limit"]} min={360}>
+          {Object.entries(couponUses).sort((a, b) => b[1] - a[1]).map(([code, n]) => {
+            const c = coupons.find((x) => x.code === code);
+            return <tr key={code}><td className="p-3 font-mono font-semibold">{code}</td><td className="p-3">{n}</td><td className="p-3 text-muted">{c?.maxUsesTotal ?? "none"}</td></tr>;
+          })}
+        </Table>
+      )}
       {Object.keys(perCurrency).length > 1 && (
         <Table head={["Currency", "Paid orders", "Refunded", "Net revenue"]} min={480}>
           {Object.entries(perCurrency).map(([c, r]) => (

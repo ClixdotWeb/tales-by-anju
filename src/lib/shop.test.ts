@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, trackingUrl, cartReminderDue, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, opsMetrics, csvCell, cartReminderDue, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -210,4 +210,21 @@ test("abandoned cart reminder: once, after 24 h, only with consent", () => {
   assert.equal(cartReminderDue({ ...base, lines: 0 }, now), false);
   assert.equal(cartReminderDue({ ...base, orderedSince: true }, now), false);
   assert.equal(cartReminderDue({ ...base, updatedAt: new Date("2027-01-01T00:00:00Z") }, now), false, "too old");
+});
+
+test("returns % and RTO %", () => {
+  const o = (status: string, amountRefundedMinor = 0, currency = "GBP") => ({ status, amountRefundedMinor, currency });
+  const m = opsMetrics([o("Delivered"), o("Delivered"), o("Delivered", 500), o("Delivered"), o("Returned to origin"), o("Shipped"), o("Confirmed"), o("Cancelled", 2000, "EUR")], [{ status: "Requested" }]);
+  assert.equal(m.delivered, 4);
+  assert.equal(m.shipped, 6);
+  assert.equal(m.returnsPct, 25);
+  assert.equal(m.rtoPct, 16.7);
+  assert.deepEqual(m.refundedMinor, { GBP: 500, EUR: 2000 });
+  assert.equal(opsMetrics([], []).returnsPct, 0);
+});
+test("CSV cells are quoted and can't run spreadsheet formulas", () => {
+  assert.equal(csvCell('He said "hi"'), '"He said ""hi"""');
+  assert.equal(csvCell("=HYPERLINK(1)"), `"'=HYPERLINK(1)"`);
+  assert.equal(csvCell("+44 7341"), `"'+44 7341"`);
+  assert.equal(csvCell(null), '""');
 });

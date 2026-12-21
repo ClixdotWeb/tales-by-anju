@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatMinor, formatPrice } from "@/lib/currency";
-import { orderHistory, refundOrder, shipOrder } from "@/lib/actions";
+import { bulkSetOrderStatus, orderHistory, refundOrder, shipOrder } from "@/lib/actions";
 import OrderDocuments from "@/components/OrderDocuments";
 import { CARRIERS, ORDER_EXCEPTIONS, ORDER_FLOW, ORDER_TRANSITIONS, filterOrders, trackingUrl, isPaidState, type OrderFilter } from "@/lib/shop";
 import { PAYMENT_STATUSES, type Book, type Order, type OrderStatus, type StockStatus } from "@/lib/types";
@@ -163,6 +163,19 @@ const stripePaymentUrl = (pi: string) => `https://dashboard.stripe.com/${process
 function OrdersTab() {
   const allOrders = useData((s) => s.orders);
   const [shipping, setShipping] = useState<Order | null>(null);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const loadPrivate = useData((s) => s.loadPrivate);
+  const toast = useUI((s) => s.toast);
+  const bulk = async (status: "Packed" | "Shipped") => {
+    if (!picked.size || !confirm(`Mark ${picked.size} order(s) as ${status.toLowerCase()}?${status === "Shipped" ? " No tracking numbers will be recorded." : ""}`)) return;
+    const r = await bulkSetOrderStatus([...picked], status);
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    const failed = r.data.filter((x) => !x.ok);
+    toast(failed.length ? `${r.data.length - failed.length} done; ${failed.length} skipped: ${failed.map((f) => `${f.id} (${f.error})`).join("; ")}` : `${r.data.length} order(s) marked ${status.toLowerCase()}`, { tone: failed.length ? "error" : "success" });
+    setPicked(new Set());
+    void loadPrivate();
+  };
+  const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const setStatus = useData((s) => s.setOrderStatus);
   const [f, setF] = useState<OrderFilter>({});
   const orders = filterOrders(allOrders, f);
@@ -182,14 +195,21 @@ function OrdersTab() {
         </select></div>
       <div><label htmlFor="of-from" className="label">From</label><input id="of-from" type="date" value={f.from ?? ""} onChange={(e) => setF({ ...f, from: e.target.value || undefined })} className={sel} /></div>
       <div><label htmlFor="of-to" className="label">To</label><input id="of-to" type="date" value={f.to ?? ""} onChange={(e) => setF({ ...f, to: e.target.value || undefined })} className={sel} /></div>
+      <div className="flex w-full flex-wrap items-center gap-2 border-t border-ink/10 pt-3">
+        <span className="text-sm">{picked.size} selected</span>
+        <button type="button" disabled={!picked.size} onClick={() => void bulk("Packed")} className="btn-ghost btn-sm ring-1 ring-ink/10">Mark packed</button>
+        <button type="button" disabled={!picked.size} onClick={() => void bulk("Shipped")} className="btn-ghost btn-sm ring-1 ring-ink/10">Mark shipped</button>
+        <a href={`/api/admin/packing-list${picked.size ? `?ids=${encodeURIComponent([...picked].join(","))}` : ""}`} className="btn-ghost btn-sm ring-1 ring-ink/10">Packing list (CSV){picked.size ? "" : ": all paid orders to pack"}</a>
+      </div>
       <p className="text-xs text-muted">{orders.length} of {allOrders.length}{(f.q || f.status || f.payment || f.from || f.to) && <button type="button" onClick={() => setF({})} className="ml-2 font-semibold underline">Clear</button>}</p>
     </div>
     <div className="card overflow-x-auto">
       <table className="w-full min-w-[760px] text-sm">
-        <thead className="bg-page/60 text-left text-xs uppercase tracking-wider text-muted"><tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Items</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th></tr></thead>
+        <thead className="bg-page/60 text-left text-xs uppercase tracking-wider text-muted"><tr><th className="p-3"><input type="checkbox" aria-label="Select all shown orders" checked={orders.length > 0 && orders.every((o) => picked.has(o.id))} onChange={(e) => setPicked(e.target.checked ? new Set(orders.map((o) => o.id)) : new Set())} className="accent-[#A87A2A]" /></th><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Items</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th></tr></thead>
         <tbody className="divide-y divide-ink/10">
           {orders.map((o) => (
             <tr key={o.id}>
+              <td className="p-3 align-top"><input type="checkbox" aria-label={`Select ${o.id}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} className="accent-[#A87A2A]" /></td>
               <td className="p-3"><span className="font-mono font-bold">{o.id}</span><br /><span className="text-xs text-muted">{new Date(o.createdAt).toLocaleDateString()}</span></td>
               <td className="p-3">{o.address.name}<br /><span className="text-xs text-muted">{o.email}</span></td>
               <td className="p-3">{o.items.reduce((s, i) => s + i.qty, 0)}</td>

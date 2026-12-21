@@ -350,6 +350,25 @@ check("returned to origin puts the books back on the shelf", (await stockNow()) 
 check("a returned-to-origin order can't be marked delivered", !(await admin.call("setOrderStatus", shp.id, "Delivered")).ok);
 await admin.call("patchBook", bookId, { stock: 100 });
 
+// --- bulk actions, packing list, low-stock email
+await admin.call("patchBook", bookId, { stock: 50 });
+const b1 = (await order(new Client(rnd()))).data, b2 = (await order(new Client(rnd()))).data, bUnpaid = (await order(new Client(rnd()))).data;
+await pay(b1); await pay(b2);
+const pl = await admin.get(`/api/admin/packing-list?ids=${b1.id},${b2.id}`);
+const plText = await pl.text();
+check("packing list CSV for chosen orders (admin only)", pl.status === 200 && /text\/csv/.test(pl.headers.get("content-type") ?? "") && plText.includes(b1.id) && plText.includes(b2.id) && plText.includes('"Weight (g)"') && (await new Client(rnd()).get("/api/admin/packing-list")).status === 404);
+const bulkR = await admin.call("bulkSetOrderStatus", [b1.id, b2.id, bUnpaid.id], "Packed");
+check("bulk mark packed: paid orders packed, unpaid one skipped with the reason", bulkR.ok && bulkR.data.filter((x) => x.ok).length === 2 && /hasn't been paid/.test(bulkR.data.find((x) => x.id === bUnpaid.id)?.error ?? ""), JSON.stringify(bulkR.data ?? bulkR.error));
+check("guests can't bulk-change orders", !(await new Client(rnd()).call("bulkSetOrderStatus", [b1.id], "Shipped")).ok);
+if (process.env.CRON_SECRET) {
+  await admin.call("patchBook", bookId, { stock: 2 });
+  const ls = await fetch(`${BASE}/api/cron/low-stock`, { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+  const lsBody = await ls.json();
+  check("daily low-stock email lists books at or below the threshold", ls.status === 200 && lsBody.low >= 1 && lsBody.sent === true, JSON.stringify(lsBody));
+  check("low-stock job needs the cron secret", (await fetch(`${BASE}/api/cron/low-stock`, { method: "POST" })).status === 401);
+}
+await admin.call("patchBook", bookId, { stock: 100 });
+
 // --- social proof is real: no sample reviews, fake ratings or invented testimonials
 const bookPage = async () => (await fetch(`${BASE}/book/smoke-${run}`)).text();
 let bp = await bookPage();

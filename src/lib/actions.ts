@@ -1094,6 +1094,24 @@ export async function orderDocuments(orderId: string) {
   });
 }
 
+/**
+ * Bulk "Mark packed" / "Mark shipped" for selected orders (up to 100). Each order goes through the same checks as one at a
+ * time (paid, allowed move); bulk shipping records no tracking number. Returns what happened to each order.
+ */
+export async function bulkSetOrderStatus(ids: string[], status: "Packed" | "Shipped") {
+  return act(async () => {
+    await requireAdmin();
+    if (status !== "Packed" && status !== "Shipped") throw new UserError("Bulk changes can mark orders packed or shipped.");
+    const list = [...new Set((Array.isArray(ids) ? ids : []).map(String))].slice(0, 100);
+    const results: { id: string; ok: boolean; error?: string }[] = [];
+    for (const id of list) {
+      const r = await setOrderStatus(id, status);
+      results.push(r.ok ? { id, ok: true } : { id, ok: false, error: r.error });
+    }
+    return results;
+  });
+}
+
 /** An order's status history, oldest first (admin only). */
 export async function orderHistory(id: string) {
   return act(async () => {

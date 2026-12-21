@@ -585,3 +585,14 @@ export function cartReminderEmail(name: string, items: { title: string; qty: num
   });
   return { subject, html, text: `Still thinking it over, ${firstName(name)}?\n\n${intro}\n\n${list.join("\n")}\n\nGo to my cart: ${cartUrl}\n\nUnsubscribe: ${unsubscribeUrl}\n\n${textFooter()}` };
 }
+
+/* ================= Low stock (shop) ================= */
+export function lowStockEmail(books: { title: string; stock: number; isbn: string }[], limit: number): Email {
+  const subject = `${books.length} book${books.length === 1 ? "" : "s"} running low on stock`;
+  const rows = books.map((b) => `${b.title}: ${b.stock === 0 ? "sold out" : `${b.stock} left`}${b.isbn && b.isbn !== "Not listed" ? ` (ISBN ${b.isbn})` : ""}`);
+  const html = layout({
+    subject, preview: rows.slice(0, 2).join(", "), signoff: false,
+    sections: [heading("Daily stock check", subject, esc(`Books with ${limit} or fewer copies left.`)), paragraph(rows.map(esc).join("<br>")), `<div style="padding-top:8px;">${button(url("/admin"), "Open products")}</div>`],
+  });
+  return { subject, html, text: `${subject}\n\n${rows.join("\n")}\n\nOpen products: ${url("/admin")}` };
+}

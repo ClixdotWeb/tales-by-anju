@@ -386,6 +386,28 @@ export function cartReminderDue(c: { updatedAt: Date; remindedAt: Date | null; l
   return c.consent && !c.remindedAt && c.lines > 0 && !c.orderedSince && age >= 24 * 3_600_000 && age <= 7 * 86_400_000;
 }
 
+/**
+ * Operations figures for Reports. Returns % = return requests per delivered order; RTO % = parcels returned to origin
+ * per parcel that left the shop (shipped or later).
+ */
+export function opsMetrics(orders: { status: string; amountRefundedMinor?: number; currency: string }[], returns: { status: string }[]) {
+  const shippedStates = ["Shipped", "Out for delivery", "Delivery failed", "Returned to origin", "Delivered"];
+  const delivered = orders.filter((o) => o.status === "Delivered").length;
+  const shipped = orders.filter((o) => shippedStates.includes(o.status)).length;
+  const rto = orders.filter((o) => o.status === "Returned to origin").length;
+  const refunds: Record<string, number> = {};
+  for (const o of orders) if (o.amountRefundedMinor) refunds[o.currency] = (refunds[o.currency] ?? 0) + o.amountRefundedMinor;
+  const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+  return { delivered, shipped, rto, returns: returns.length, returnsPct: pct(returns.length, delivered), rtoPct: pct(rto, shipped), refundedMinor: refunds };
+}
+
+/** One CSV cell: quoted, and safe to open in a spreadsheet (no formulas). */
+export function csvCell(v: unknown) {
+  let s = v === null || v === undefined ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;
