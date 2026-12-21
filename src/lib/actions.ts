@@ -92,7 +92,7 @@ export async function login(input: { email: string; password: string }) {
   return act<User>(async () => {
     const e = email(input.email);
     await rateLimit("login-ip", 30);
-    rateLimitAll(`login:${e}`, 10);
+    await rateLimitAll(`login:${e}`, 10);
     const [u] = await db().select().from(t.users).where(eq(t.users.email, e)).limit(1);
     const good = await verifyPassword(String(input.password ?? ""), u?.passwordHash ?? DUMMY_HASH);
     if (!u || !good) throw new UserError("Email or password is incorrect.");
@@ -129,7 +129,7 @@ export async function resendVerification() {
     const me = await requireUser();
     if (me.verified) return null;
     await rateLimit("resend", 5, 60 * 60_000);
-    rateLimitAll(`resend:${me.id}`, 5, 60 * 60_000);
+    await rateLimitAll(`resend:${me.id}`, 5, 60 * 60_000);
     await sendVerification(me);
     return null;
   });
@@ -140,7 +140,7 @@ export async function requestPasswordReset(input: { email: string }) {
   return act(async () => {
     const e = email(input.email);
     await rateLimit("reset", 5, 60 * 60_000);
-    rateLimitAll(`reset:${e}`, 3, 60 * 60_000);
+    await rateLimitAll(`reset:${e}`, 3, 60 * 60_000);
     const [u] = await db().select().from(t.users).where(eq(t.users.email, e)).limit(1);
     if (u) sendMailLater({ to: u.email, ...resetEmail(u, emailLink("/reset-password", await issueEmailToken(u.id, "reset", u.email))) });
     return null;

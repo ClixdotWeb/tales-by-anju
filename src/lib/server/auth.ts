@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 import { cache } from "react";
 import { cookies, headers } from "next/headers";
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db, dbUsable } from "./db";
-import { emailTokens, sessions, users } from "./schema";
+import { emailTokens, rateLimits, sessions, users } from "./schema";
 import type { User } from "../types";
 import { site } from "../site";
 import { clientIp } from "./ip";
@@ -98,29 +98,50 @@ export async function findEmailToken(token: string, kind: "verify" | "reset") {
 
 export const emailLink = (path: string, token: string) => `${site.url}${path}?token=${encodeURIComponent(token)}`;
 
-/* ---------- simple in-memory rate limit for login, sign-up and public forms ----------
- * Lives in this server process: it resets on restart and is per instance. Move it to the database or
- * Redis before running more than one instance. */
-const hits = new Map<string, { n: number; reset: number }>();
-function hit(k: string, max: number, windowMs: number) {
+/* ---------- rate limits for login, sign-up and public forms ----------
+ * Counted in Postgres (rate_limits), so they hold across restarts and every app instance. If the database can't be
+ * reached, an in-memory counter in this process takes over so the limits never silently disappear. */
+const TOO_MANY = "Too many attempts. Please wait a while and try again.";
+const memory = new Map<string, { n: number; reset: number }>();
+function memoryHit(k: string, windowMs: number) {
   const now = Date.now();
-  const h = hits.get(k);
+  const h = memory.get(k);
   if (!h || h.reset < now) {
-    hits.set(k, { n: 1, reset: now + windowMs });
-    if (hits.size > 5000) for (const [kk, v] of hits) if (v.reset < now) hits.delete(kk);
-    return;
+    memory.set(k, { n: 1, reset: now + windowMs });
+    if (memory.size > 5000) for (const [kk, v] of memory) if (v.reset < now) memory.delete(kk);
+    return 1;
   }
-  h.n++;
-  if (h.n > max) throw new UserError("Too many attempts. Please wait a while and try again.");
+  return ++h.n;
+}
+
+/** One more hit on `rawKey`; throws when it is over `max` in the window. */
+async function hit(rawKey: string, max: number, windowMs: number) {
+  const key = sha256(rawKey); // never store an IP or email as such
+  let n: number;
+  try {
+    if (!dbUsable()) throw new Error("database not ready");
+    const seconds = Math.ceil(windowMs / 1000);
+    const [r] = await db().execute<{ count: number }>(sql`
+      insert into ${rateLimits} (key, count, reset_at) values (${key}, 1, now() + make_interval(secs => ${seconds}))
+      on conflict (key) do update set
+        count = case when ${rateLimits.resetAt} < now() then 1 else ${rateLimits.count} + 1 end,
+        reset_at = case when ${rateLimits.resetAt} < now() then now() + make_interval(secs => ${seconds}) else ${rateLimits.resetAt} end
+      returning count`);
+    n = Number(r.count);
+    if (Math.random() < 0.01) void db().delete(rateLimits).where(lt(rateLimits.resetAt, new Date())).catch(() => {});
+  } catch {
+    n = memoryHit(key, windowMs);
+  }
+  if (n > max) throw new UserError(TOO_MANY);
 }
 
 /** Limits one visitor (by IP, counted from the right of X-Forwarded-For so it can't be faked) per `key`. */
 export async function rateLimit(key: string, max = 8, windowMs = 15 * 60_000) {
   const ip = clientIp((await headers()).get("x-forwarded-for"));
-  hit(`${ip}|${key}`, max, windowMs);
+  await hit(`${ip}|${key}`, max, windowMs);
 }
 
 /** Limits everybody together per `key` (for example one account's login), whatever IP they come from. */
-export function rateLimitAll(key: string, max = 10, windowMs = 15 * 60_000) {
-  hit(`all|${key}`, max, windowMs);
+export async function rateLimitAll(key: string, max = 10, windowMs = 15 * 60_000) {
+  await hit(`all|${key}`, max, windowMs);
 }

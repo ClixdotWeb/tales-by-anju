@@ -263,3 +263,17 @@ export const carts = pgTable("carts", {
   /** When the one "you left something in your cart" email went out; cleared when the cart changes. */
   remindedAt: timestamp("reminded_at", { withTimezone: true }),
 });
+
+/**
+ * Rate-limit counters (login, sign-up, forms…), shared by every app instance and kept across restarts. `key` is a
+ * SHA-256 hash of what is being limited (IP, email…), so no personal data is stored here.
+ */
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull(),
+    resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("rate_limits_reset_idx").on(t.resetAt)]
+);

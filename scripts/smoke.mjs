@@ -556,6 +556,9 @@ if (DATABASE_URL) {
   await admin.call("setOrderStatus", cpacked.id, "Packed");
   check("a packed order can't be cancelled by the customer", /being packed|on its way/.test((await buyer.call("cancelMyOrder", cpacked.id)).error ?? ""));
 
+  const rl = await sql`select key from rate_limits limit 50`;
+  check("rate limits are counted in Postgres, with hashed keys (no IPs or emails stored)", rl.length > 0 && rl.every((r) => /^[0-9a-f]{64}$/.test(r.key)));
+  check("the client-ip check is admin only", (await admin.get("/api/admin/client-ip")).status === 200 && (await new Client(rnd()).get("/api/admin/client-ip")).status === 404);
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
   await sql`delete from returns where email like 'smoke+%@example.com'`;
   await sql`delete from invoices where order_id in (select id from orders where email like 'smoke+%@example.com')`;
