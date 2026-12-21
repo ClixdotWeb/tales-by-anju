@@ -167,7 +167,7 @@ const textTotals = (o: Order) =>
 const isCod = (o: Order) => /cash on delivery/i.test(o.paymentMethod);
 
 /* ================= Customer: order emails ================= */
-type OrderKind = "Placed" | "Shipped" | "Delivered" | "Cancelled";
+type OrderKind = "Placed" | "Confirmed" | "Shipped" | "Delivered" | "Cancelled";
 const ORDER_COPY: Record<OrderKind, { subject: (id: string) => string; preview: string; title: (n: string) => string; intro: string }> = {
   Placed: {
     // Neutral wording: until a payment gateway is connected, orders arrive unpaid and the shop confirms them by email.
@@ -175,6 +175,12 @@ const ORDER_COPY: Record<OrderKind, { subject: (id: string) => string; preview: 
     preview: "Thank you! We've received your order.",
     title: (n) => `Thank you, ${n}!`,
     intro: "We've received your order. We'll be in touch shortly to confirm it and, if it isn't paid yet, explain how to pay.",
+  },
+  Confirmed: {
+    subject: (id) => `Your Tales by Anju order ${id} is confirmed`,
+    preview: "Thank you! Your payment went through and your order is confirmed.",
+    title: (n) => `Thank you, ${n}!`,
+    intro: "Your payment went through and your order is confirmed. We're getting your books ready and will email you when they ship.",
   },
   Shipped: {
     subject: (id) => `Your Tales by Anju order ${id} has shipped`,
@@ -484,4 +490,28 @@ export function returnShopEmail(r: ReturnRequest): Email {
   });
   const text = `Return ${r.id} requested for order ${r.orderId}\nCustomer: ${r.email}\n\nReason:\n${r.reason}\n\nReview in admin: ${url("/admin")}`;
   return { subject, html, text };
+}
+
+/* ================= Payments (Stripe) ================= */
+/** To the customer when a refund goes through (amount in minor units). */
+export function refundEmail(o: Order, amountMinor: number, full: boolean): Email {
+  const amount = inr(amountMinor / 100, o.currency);
+  const subject = `Refund of ${amount} for your Tales by Anju order ${o.id}`;
+  const intro = `We've refunded ${amount}${full ? " (the full amount)" : ""} to your original payment method. Depending on your bank it can take 5–10 business days to show on your statement.`;
+  const html = layout({
+    subject,
+    preview: `Refund of ${amount} on its way.`,
+    sections: [heading(`Order ${o.id}`, `Your refund is on its way, ${firstName(o.address.name)}`, esc(intro)), `<div style="padding-top:8px;">${button(url("/account"), "View my orders")}</div>`],
+  });
+  return { subject, html, text: `Your refund is on its way, ${firstName(o.address.name)}.\n\nOrder: ${o.id}\n${intro}\n\nYour orders: ${url("/account")}\n\n${textFooter()}` };
+}
+
+/** To the shop when a payment needs a person to look at it (mismatch, late payment, chargeback). */
+export function paymentIssueShopEmail(orderId: string, note: string): Email {
+  const subject = `Payment issue on order ${orderId}`;
+  const html = layout({
+    subject, preview: note.slice(0, 90), signoff: false,
+    sections: [heading("Action needed", `Payment issue on order ${orderId}`), callout(esc(note)), `<div style="padding-top:8px;">${button(url("/admin"), "Open in admin")}</div>`],
+  });
+  return { subject, html, text: `Payment issue on order ${orderId}\n\n${note}\n\nOpen in admin: ${url("/admin")}` };
 }

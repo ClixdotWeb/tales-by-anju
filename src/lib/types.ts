@@ -60,7 +60,8 @@ export interface Address {
   country: string;
 }
 
-export type OrderStatus = "Placed" | "Packed" | "Shipped" | "Delivered" | "Cancelled";
+/** "Placed" = waiting for payment; "Confirmed" = paid (set only by the Stripe webhook). */
+export type OrderStatus = "Placed" | "Confirmed" | "Packed" | "Shipped" | "Delivered" | "Cancelled";
 export const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded", "partially_refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
@@ -86,6 +87,11 @@ export interface Order {
   paymentRef?: string | null;
   paidAt?: string | null;
   deliveredAt?: string | null;
+  totalMinor?: number;
+  amountRefundedMinor?: number;
+  disputeStatus?: string | null;
+  paymentFlag?: string | null;
+  stripeSessionId?: string | null;
   notes?: string;
   /** Set by the checkout page so a double submit returns the first order instead of creating a second. */
   requestId?: string;

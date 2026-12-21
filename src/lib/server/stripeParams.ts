@@ -34,3 +34,19 @@ export function checkoutSessionParams(o: Order, opts: { siteUrl: string; couponI
   return p;
 }
 
+
+/**
+ * Does a completed Checkout Session pay exactly this order? Compared in the order's own currency (with Adaptive Pricing
+ * the customer may have paid in theirs, but amount_total/currency stay in ours). Tax added by Stripe Tax is allowed on top.
+ */
+export function sessionPaysOrder(order: { totalMinor: number; currency: string }, session: { amount_total: number | null; currency: string | null; total_details?: { amount_tax?: number | null } | null }, taxEnabled: boolean) {
+  if (!session.currency || session.currency.toUpperCase() !== order.currency.toUpperCase()) return false;
+  const tax = taxEnabled ? session.total_details?.amount_tax ?? 0 : 0;
+  return (session.amount_total ?? -1) - tax === order.totalMinor;
+}
+
+/** Payment status after Stripe reports a charge's refunds. */
+export function refundState(amountRefunded: number, amount: number): "refunded" | "partially_refunded" | "paid" {
+  if (amountRefunded <= 0) return "paid";
+  return amountRefunded >= amount ? "refunded" : "partially_refunded";
+}

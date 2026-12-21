@@ -197,6 +197,7 @@ export function deliveryEstimate(input: string) {
  */
 export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
   Placed: ["Packed", "Cancelled"],
+  Confirmed: ["Packed", "Cancelled"],
   Packed: ["Shipped", "Cancelled"],
   Shipped: ["Delivered"],
   Delivered: [],

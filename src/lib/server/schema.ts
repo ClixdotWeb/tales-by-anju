@@ -97,6 +97,12 @@ export const orders = pgTable(
     stripeSessionId: text("stripe_session_id"),
     /** Unpaid orders are released (stock back, Cancelled) after this time if no payment arrives. */
     paymentExpiresAt: timestamp("payment_expires_at", { withTimezone: true }),
+    /** Total refunded so far, in minor units (from Stripe's charge.refunded). */
+    amountRefundedMinor: integer("amount_refunded_minor").notNull().default(0),
+    /** Set while a chargeback is open (Stripe dispute status, e.g. "needs_response"). */
+    disputeStatus: text("dispute_status"),
+    /** Something the shop must look at (amount mismatch, paid after cancellation, dispute…). */
+    paymentFlag: text("payment_flag"),
   },
   (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt), index("orders_payment_status_idx").on(t.paymentStatus), uniqueIndex("orders_stripe_session_idx").on(t.stripeSessionId)]
 );
@@ -185,4 +191,16 @@ export const orderEvents = pgTable(
     createdAt: created(),
   },
   (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)]
+);
+
+/** Stripe webhook events already handled (event id), so a retried or duplicated event is ignored. */
+export const stripeEvents = pgTable(
+  "stripe_events",
+  {
+    id: text("id").primaryKey(),
+    type: text("type").notNull(),
+    orderId: text("order_id"),
+    processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("stripe_events_order_idx").on(t.orderId)]
 );

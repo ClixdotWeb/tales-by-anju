@@ -86,6 +86,24 @@ check("admin can add a book", nb.ok, nb.error);
 const bookId = nb.data?.id;
 const order = (c, o = {}) => c.call("placeOrder", { email: `smoke+${run}@example.com`, items: [{ id: bookId, qty: 1 }], coupon: null, country: "India", shipMethod: "std", address: addr, ...o });
 const stockNow = async () => (await admin.call("patchBook", bookId, {})).data?.stock;
+// Stripe webhooks, signed like Stripe does (t=…,v1=HMAC-SHA256(secret, "t.payload")), sent to our endpoint.
+const { createHmac } = await import("node:crypto");
+const STRIPE_API = (process.env.STRIPE_API_BASE || "http://localhost:12111").replace(/\/$/, "");
+const WH_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "whsec_smoke_fake_secret";
+const webhook = async (type, object, { id = `evt_${run}_${Math.random().toString(36).slice(2)}`, secret = WH_SECRET, raw } = {}) => {
+  const payload = raw ?? JSON.stringify({ id, object: "event", type, api_version: "2026-12-16", created: Math.floor(Date.now() / 1000), data: { object } });
+  const ts = Math.floor(Date.now() / 1000);
+  const sig = `t=${ts},v1=${createHmac("sha256", secret).update(`${ts}.${payload}`).digest("hex")}`;
+  const r = await fetch(`${BASE}/api/stripe/webhook`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": sig }, body: payload });
+  return { status: r.status, body: await r.json().catch(() => null), id };
+};
+const sessionFor = async (o) => (await fetch(`${STRIPE_API}/__test/sessions/${o.checkoutUrl.split("/pay/")[1]}`)).json();
+/** The customer pays on (fake) Stripe and Stripe tells us. */
+const pay = async (o, tweak = (s) => s) => {
+  const sid = o.checkoutUrl.split("/pay/")[1];
+  const s = await (await fetch(`${STRIPE_API}/__test/sessions/${sid}/complete`, { method: "POST" })).json();
+  return webhook("checkout.session.completed", tweak(s));
+};
 
 // --- validation
 for (const [label, o] of [["qty -1", { items: [{ id: bookId, qty: -1 }] }], ["qty 0.4", { items: [{ id: bookId, qty: 0.4 }] }], ["qty 1e9", { items: [{ id: bookId, qty: 1e9 }] }], ["unknown book", { items: [{ id: "nope", qty: 1 }] }]])
@@ -115,6 +133,44 @@ check("only the browser that placed it can abandon a checkout", (await new Clien
 await ac.call("abandonCheckout", ab.data.id);
 const abo = await admin.call("getOrder", ab.data.id);
 check("'back to cart' ends the payment, cancels the order and releases the stock", abo.data?.status === "Cancelled" && abo.data?.paymentStatus === "failed" && (await stockNow()) === 10 && (await sessionOf(ab.data)).status === "expired", JSON.stringify({ s: abo.data?.status, p: abo.data?.paymentStatus, stock: await stockNow() }));
+await admin.call("patchBook", bookId, { stock: 3 });
+
+// --- Stripe webhook
+check("webhook without a signature → 400", (await fetch(`${BASE}/api/stripe/webhook`, { method: "POST", body: "{}" })).status === 400);
+check("webhook with a bad signature → 400", (await webhook("checkout.session.completed", {}, { secret: "whsec_wrong" })).status === 400);
+await admin.call("patchBook", bookId, { stock: 20 });
+const po = (await order(new Client(rnd()))).data;
+const paid1 = await pay(po);
+const afterPay = (await admin.call("getOrder", po.id)).data;
+check("checkout.session.completed → paid, Confirmed, payment reference stored", paid1.status === 200 && afterPay.paymentStatus === "paid" && afterPay.status === "Confirmed" && /^pi_test_/.test(afterPay.paymentRef ?? "") && !!afterPay.paidAt, JSON.stringify({ st: paid1.status, p: afterPay.paymentStatus, s: afterPay.status }));
+const dupe = await webhook("checkout.session.completed", await sessionFor(po), { id: paid1.id });
+check("the same event again is ignored", dupe.status === 200 && dupe.body?.duplicate === true);
+const hist1 = (await admin.call("orderHistory", po.id)).data ?? [];
+check("payment logged once in the order history", hist1.filter((h) => h.to === "Confirmed").length === 1);
+const mo = (await order(new Client(rnd()))).data;
+await pay(mo, (s) => ({ ...s, amount_total: s.amount_total - 100 }));
+const afterMismatch = (await admin.call("getOrder", mo.id)).data;
+check("amount mismatch → NOT paid, flagged for the shop", afterMismatch.paymentStatus === "pending" && /doesn't match/.test(afterMismatch.paymentFlag ?? ""), JSON.stringify({ p: afterMismatch.paymentStatus, f: afterMismatch.paymentFlag }));
+const eo = (await order(new Client(rnd()), { items: [{ id: bookId, qty: 2 }] })).data;
+const stockBeforeExpire = await stockNow();
+await webhook("checkout.session.expired", { ...(await sessionFor(eo)), status: "expired" });
+const afterExpire = (await admin.call("getOrder", eo.id)).data;
+check("checkout.session.expired → Cancelled, failed, stock released", afterExpire.status === "Cancelled" && afterExpire.paymentStatus === "failed" && (await stockNow()) === stockBeforeExpire + 2, JSON.stringify({ s: afterExpire.status, stock: await stockNow(), before: stockBeforeExpire }));
+const fo = (await order(new Client(rnd()))).data;
+await webhook("checkout.session.async_payment_failed", await sessionFor(fo));
+check("async payment failed → Cancelled", (await admin.call("getOrder", fo.id)).data.status === "Cancelled");
+const charge = (refunded) => ({ id: `ch_${run}`, object: "charge", payment_intent: afterPay.paymentRef, amount: afterPay.totalMinor, amount_refunded: refunded, currency: afterPay.currency.toLowerCase() });
+await webhook("charge.refunded", charge(500));
+const part = (await admin.call("getOrder", po.id)).data;
+check("charge.refunded (part) → partially_refunded", part.paymentStatus === "partially_refunded" && part.amountRefundedMinor === 500, JSON.stringify({ p: part.paymentStatus, r: part.amountRefundedMinor }));
+await webhook("charge.refunded", charge(afterPay.totalMinor));
+check("charge.refunded (all) → refunded", (await admin.call("getOrder", po.id)).data.paymentStatus === "refunded");
+const po2 = (await order(new Client(rnd()))).data; await pay(po2);
+const p2 = (await admin.call("getOrder", po2.id)).data;
+await webhook("charge.dispute.created", { id: `dp_${run}`, object: "dispute", payment_intent: p2.paymentRef, amount: p2.totalMinor, currency: p2.currency.toLowerCase(), reason: "fraudulent", status: "needs_response" });
+const disputed = (await admin.call("getOrder", po2.id)).data;
+check("charge.dispute.created → order flagged", disputed.disputeStatus === "needs_response" && /Chargeback/.test(disputed.paymentFlag ?? ""));
+check("cleanup job refuses without the cron secret", (await fetch(`${BASE}/api/cron/expire-orders`, { method: "POST" })).status === 401);
 await admin.call("patchBook", bookId, { stock: 3 });
 
 const claimed = await order(new Client(rnd()), { paymentMethod: "Paid in full" });
@@ -254,6 +310,20 @@ if (DATABASE_URL) {
   await sql`update users set email_verified_at = now() where email = ${email}`;
   const after = await atk.call("loadMine");
   check("after the email is confirmed the account sees its orders", after.ok && after.data.orders.length >= 1);
+  // --- cleanup job: unpaid orders past their window are released; a paid session whose webhook was missed is recorded
+  if (process.env.CRON_SECRET) {
+    await admin.call("patchBook", bookId, { stock: 20 });
+    const late = (await order(new Client(rnd()), { items: [{ id: bookId, qty: 2 }] })).data;
+    const missed = (await order(new Client(rnd()))).data;
+    await fetch(`${STRIPE_API}/__test/sessions/${missed.checkoutUrl.split("/pay/")[1]}/complete`, { method: "POST" });
+    await sql`update orders set payment_expires_at = now() - interval '20 minutes' where id in (${late.id}, ${missed.id})`;
+    const before = await stockNow();
+    const cron = await fetch(`${BASE}/api/cron/expire-orders`, { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+    const lateAfter = (await admin.call("getOrder", late.id)).data, missedAfter = (await admin.call("getOrder", missed.id)).data;
+    check("cleanup job releases an overdue unpaid order and its stock", cron.status === 200 && lateAfter.status === "Cancelled" && (await stockNow()) === before + 2 && (await sessionFor(late)).status === "expired", JSON.stringify({ c: cron.status, s: lateAfter.status }));
+    check("…but records a payment whose webhook was missed instead of cancelling it", missedAfter.paymentStatus === "paid" && missedAfter.status === "Confirmed");
+  }
+
   // --- reviews: verified buyers only, one each, public after approval
   const buyerEmail = `smoke+buyer${run}@example.com`;
   const buyer = new Client(rnd());

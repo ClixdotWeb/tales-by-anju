@@ -116,11 +116,17 @@ export async function getSnapshot(): Promise<Snapshot> {
 export const orderCols = {
   data: t.orders.data, status: t.orders.status, paymentStatus: t.orders.paymentStatus, paymentProvider: t.orders.paymentProvider,
   paymentRef: t.orders.paymentRef, paidAt: t.orders.paidAt, currency: t.orders.currency, deliveredAt: t.orders.deliveredAt,
+  totalMinor: t.orders.totalMinor, amountRefundedMinor: t.orders.amountRefundedMinor, disputeStatus: t.orders.disputeStatus,
+  paymentFlag: t.orders.paymentFlag, stripeSessionId: t.orders.stripeSessionId,
 };
-type OrderRow = { data: Order; status: Order["status"]; paymentStatus: Order["paymentStatus"]; paymentProvider: string | null; paymentRef: string | null; paidAt: Date | null; currency: string; deliveredAt: Date | null };
+type OrderRow = {
+  data: Order; status: Order["status"]; paymentStatus: Order["paymentStatus"]; paymentProvider: string | null; paymentRef: string | null; paidAt: Date | null;
+  currency: string; deliveredAt: Date | null; totalMinor: number; amountRefundedMinor: number; disputeStatus: string | null; paymentFlag: string | null; stripeSessionId: string | null;
+};
 export const toOrder = (r: OrderRow): Order => ({
   ...r.data, status: r.status, paymentStatus: r.paymentStatus, paymentProvider: r.paymentProvider, paymentRef: r.paymentRef,
   paidAt: r.paidAt?.toISOString() ?? null, currency: r.currency, deliveredAt: r.deliveredAt?.toISOString() ?? null,
+  totalMinor: r.totalMinor, amountRefundedMinor: r.amountRefundedMinor, disputeStatus: r.disputeStatus, paymentFlag: r.paymentFlag, stripeSessionId: r.stripeSessionId,
 });
 
 export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[]; couponUses: Record<string, number>; allReviews: Review[] };

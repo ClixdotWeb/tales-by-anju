@@ -31,3 +31,19 @@ test("with Stripe Tax: automatic tax, billing address, prices exclusive of tax",
   assert.equal(p.adaptive_pricing, undefined);
   assert.equal(p.discounts, undefined);
 });
+
+import { refundState, sessionPaysOrder } from "./stripeParams.ts";
+test("a session pays an order only with the exact amount and currency", () => {
+  const o = { totalMinor: 2788, currency: "GBP" };
+  assert.equal(sessionPaysOrder(o, { amount_total: 2788, currency: "gbp" }, false), true);
+  assert.equal(sessionPaysOrder(o, { amount_total: 2787, currency: "gbp" }, false), false);
+  assert.equal(sessionPaysOrder(o, { amount_total: 2788, currency: "eur" }, false), false);
+  assert.equal(sessionPaysOrder(o, { amount_total: null, currency: "gbp" }, false), false);
+  assert.equal(sessionPaysOrder(o, { amount_total: 3346, currency: "gbp", total_details: { amount_tax: 558 } }, true), true, "Stripe Tax on top");
+  assert.equal(sessionPaysOrder(o, { amount_total: 3346, currency: "gbp", total_details: { amount_tax: 558 } }, false), false, "tax only counts when Stripe Tax is on");
+});
+test("refund status from the charge", () => {
+  assert.equal(refundState(0, 1000), "paid");
+  assert.equal(refundState(400, 1000), "partially_refunded");
+  assert.equal(refundState(1000, 1000), "refunded");
+});
