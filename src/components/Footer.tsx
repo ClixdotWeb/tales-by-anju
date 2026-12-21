@@ -45,6 +45,7 @@ export default function Footer() {
         <div>
           <h2 className={h}>Help</h2>
           <ul className="space-y-2">
+            <li><Link href="/faq" className={a}>FAQ</Link></li>
             {policies.map((p) => <li key={p.slug}><Link href={`/policies/${p.slug}`} className={a}>{p.title}</Link></li>)}
           </ul>
           <ul className="mt-5 space-y-2">

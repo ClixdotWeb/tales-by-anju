@@ -77,6 +77,9 @@ check("each policy shows its own last-updated date", /Last updated: 21 December 
 const contactHtml = await (await fetch(BASE + "/contact")).text();
 check("empty seller details are hidden (no empty 'GSTIN:' or 'Grievance officer:' lines)", !/GSTIN:<|Grievance officer:<|>GSTIN<\/dt><dd[^>]*><\/dd>/.test(contactHtml + cancelHtml));
 
+const faq = await fetch(BASE + "/faq"); const faqHtml = await faq.text();
+check("FAQ page: shipping by zone, returns window, payment methods, tracking; linked in the footer", faq.status === 200 && /Canada/.test(faqHtml) && /days of delivery/.test(faqHtml) && /Apple Pay/.test(faqHtml) && /tracking link/.test(faqHtml) && /href="\/faq"/.test(faqHtml) && /"@type":"FAQPage"/.test(faqHtml));
+
 // --- guests can't use admin actions
 const guest = new Client(rnd());
 for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]], ["saveCoupon", [{ code: "SMOKE1", label: "x", type: "pct", value: 10, active: true }]], ["setOrderStatus", ["TBA-X", "Cancelled"]], ["setContent", [{ announcements: ["x"], heroTitle: "x", heroSubtitle: "x" }]]])

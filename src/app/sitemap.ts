@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { books, categories } = await getSnapshot();
   const now = new Date();
-  const staticRoutes = ["", "/about", "/shop", "/categories", "/pre-order", "/gallery", "/contact"].map((p) => ({
+  const staticRoutes = ["", "/about", "/shop", "/categories", "/pre-order", "/gallery", "/contact", "/faq"].map((p) => ({
     url: `${site.url}${p}`, lastModified: now, changeFrequency: "weekly" as const, priority: p === "" ? 1 : 0.7,
   }));
   return [

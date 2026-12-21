@@ -3,7 +3,7 @@ import type { Order } from "@/lib/types";
 import type { Enquiry, PreBooking, ReturnRequest } from "@/lib/shop";
 import {
   enquiryCustomerEmail, enquiryShopEmail, orderEmail, orderShopEmail, prebookCustomerEmail, prebookShopEmail,
-  prebookStatusEmail, returnEmail, returnShopEmail, welcomeEmail, type Email,
+  prebookStatusEmail, returnEmail, returnShopEmail, welcomeEmail, refundEmail, reviewRequestEmail, cartReminderEmail, paymentIssueShopEmail, type Email,
 } from "@/lib/server/emailTemplates";
 
 /**
@@ -52,8 +52,17 @@ const featured: PreBooking = { ...prebook, id: "PB-PREVIEW2", type: "featured", 
 const ret: ReturnRequest = { id: "RET-PREVIEW1", orderId: order.id, email: order.email, reason: "One copy arrived with a torn cover.", status: "Requested", createdAt: now };
 
 const EMAILS: Record<string, { label: string; make: () => Email | null }> = {
-  "order-placed": { label: "Order confirmed (customer)", make: () => orderEmail("Placed", order) },
-  "order-shipped": { label: "Order shipped (customer)", make: () => orderEmail("Shipped", { ...order, status: "Shipped" }) },
+  "order-placed": { label: "Order received (customer)", make: () => orderEmail("Placed", order) },
+  "order-confirmed": { label: "Payment received, order confirmed (customer)", make: () => orderEmail("Confirmed", { ...order, status: "Confirmed" }) },
+  "order-shipped": { label: "Order shipped with tracking (customer)", make: () => orderEmail("Shipped", { ...order, status: "Shipped", tracking: { carrier: "DHL", number: "1234567890", url: "https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=1234567890" } }) },
+  "order-out-for-delivery": { label: "Out for delivery (customer)", make: () => orderEmail("Out for delivery", { ...order, status: "Out for delivery" }) },
+  "order-delivery-failed": { label: "Delivery failed (customer)", make: () => orderEmail("Delivery failed", { ...order, status: "Delivery failed" }) },
+  "order-rto": { label: "Returned to us (customer)", make: () => orderEmail("Returned to origin", { ...order, status: "Returned to origin" }) },
+  "refund-processed": { label: "Refund processed (customer)", make: () => refundEmail(order, 35000, false) },
+  "return-received": { label: "Return received (customer)", make: () => returnEmail("Received", { ...ret, status: "Received" }, order.address.name) },
+  "review-request": { label: "Review request (customer)", make: () => reviewRequestEmail(order, [{ title: "Aarachar", url: "https://example.com/book/aarachar" }]) },
+  "cart-reminder": { label: "Abandoned cart (customer)", make: () => cartReminderEmail("Meera Pillai", [{ title: "Aarachar", qty: 2 }], "https://example.com/cart", "https://example.com/unsubscribe?e=x&t=y") },
+  "payment-issue-shop": { label: "Payment issue (shop)", make: () => paymentIssueShopEmail(order.id, "Payment NOT accepted: amount doesn't match.") },
   "order-delivered": { label: "Order delivered (customer)", make: () => orderEmail("Delivered", { ...order, status: "Delivered" }) },
   "order-cancelled": { label: "Order cancelled (customer)", make: () => orderEmail("Cancelled", { ...order, status: "Cancelled" }) },
   "order-shop": { label: "New order (shop)", make: () => orderShopEmail(order) },
