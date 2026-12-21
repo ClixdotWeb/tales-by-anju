@@ -7,6 +7,7 @@ import SmoothScroll from "./SmoothScroll";
 import HideOnAdmin from "./HideOnAdmin";
 import Toaster from "./Toaster";
 import AccountSync from "./AccountSync";
+import AnalyticsLoader from "./AnalyticsLoader";
 import QuickView from "./QuickView";
 import CartDrawer from "./CartDrawer";
 import SearchOverlay from "./SearchOverlay";
@@ -31,6 +32,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <SearchOverlay />
       <Toaster />
       <AccountSync />
+      <AnalyticsLoader />
     </MotionConfig>
   );
 }

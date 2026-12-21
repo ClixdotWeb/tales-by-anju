@@ -2,7 +2,8 @@
 
 import { useCallback } from "react";
 import { useShop, useUI } from "./store";
-import { formatPrice } from "./currency";
+import { formatPrice, shopCurrency } from "./currency";
+import { track } from "./analytics";
 import type { Book } from "./types";
 
 /** Formats an amount in the shop currency (one currency for everyone; no indicative conversions). */
@@ -20,6 +21,7 @@ export function useCartActions() {
     add(book: Book, qty = 1, openDrawer = true) {
       if (book.status === "out_of_stock") return toast("Sorry, this book is out of stock.", { tone: "error" });
       addToCart(book.id, qty);
+      track("add_to_cart", { currency: shopCurrency(), value: book.price * qty, items: [{ id: book.id, name: book.titleEn ?? book.title, price: book.price, qty }] });
       toast(`${book.status === "preorder" ? "Pre-ordered" : "Added"}: ${book.titleEn ?? book.title}`, {
         action: { label: "View cart", href: "/cart" },
       });

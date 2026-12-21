@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { analyticsConfigured } from "@/lib/analytics";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { useShop, useHydrated } from "@/lib/store";
@@ -47,7 +48,8 @@ export function CookieBanner() {
   return (
     <div role="region" aria-label="Cookie consent" className="fixed inset-x-3 bottom-3 z-[70] mx-auto max-w-2xl rounded-3xl bg-white p-5 shadow-2xl ring-1 ring-ink/10 sm:inset-x-6 md:flex md:items-center md:gap-6">
       <p className="text-sm text-ink/80">
-        🍪 We use essential cookies and local storage to keep your cart, wishlist and preferences. Read our{" "}
+        🍪 We use essential cookies and local storage to keep your cart, wishlist and preferences.
+        {analyticsConfigured() && " If you accept, we also use Google Analytics and the Meta Pixel to see which books people look at and buy."} Read our{" "}
         <Link href="/policies/privacy" className="font-semibold underline">privacy policy</Link>.
       </p>
       <div className="mt-3 flex shrink-0 gap-2 md:mt-0">

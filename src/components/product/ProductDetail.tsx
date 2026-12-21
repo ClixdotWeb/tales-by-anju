@@ -9,7 +9,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import type { Book } from "@/lib/types";
 import { deliveryEstimate, useCategory, useBook, useCatalog, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { shippingRateLines } from "@/lib/shop";
-import { formatPrice } from "@/lib/currency";
+import { formatPrice, shopCurrency } from "@/lib/currency";
+import { track } from "@/lib/analytics";
 import { useCartActions, usePrice } from "@/lib/hooks";
 import { whatsappLink, site } from "@/lib/site";
 import { Badges, BookTitle, Breadcrumbs, Price, QtyStepper, SectionHeading, Stars } from "../ui";
@@ -207,6 +208,11 @@ export function RecentlyViewed({ exclude }: { exclude?: string }) {
 /* ---------- Main ---------- */
 export default function ProductDetail({ book: seed, related, byAuthor }: { book: Book; related: Book[]; byAuthor: Book[] }) {
   const book = useBook(seed);
+  const hydratedForTracking = useHydrated((s) => s.hydrated);
+  // After the saved cookie choice is loaded, so a visitor who accepted is counted on their first page too.
+  useEffect(() => {
+    if (hydratedForTracking) track("view_item", { currency: shopCurrency(), value: book.price, items: [{ id: book.id, name: book.titleEn ?? book.title, price: book.price }] });
+  }, [book.id, hydratedForTracking]); // eslint-disable-line react-hooks/exhaustive-deps
   const [qty, setQty] = useState(1);
   const [pin, setPin] = useState("");
   const [estimate, setEstimate] = useState<string | null>(null);

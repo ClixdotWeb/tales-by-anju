@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { useShop } from "@/lib/store";
 import { getOrder } from "@/lib/actions";
+import { trackPurchaseOnce } from "@/lib/analytics";
 import { formatPrice } from "@/lib/currency";
 import type { Order } from "@/lib/types";
 import { Check, Mail } from "@/components/Icons";
@@ -28,7 +29,11 @@ function Success() {
       const o = r.ok ? r.data : null;
       setOrder(o);
       const settled = !o || o.paymentStatus === "paid" || o.status === "Cancelled" || o.paymentStatus === "failed";
-      if (o?.paymentStatus === "paid") clearCart();
+      if (o?.paymentStatus === "paid") {
+        clearCart();
+        // Purchase from the confirmed (paid) order the server returned, once per order.
+        trackPurchaseOnce(o.id, { currency: o.currency, value: (o.totalMinor ?? Math.round(o.total * 100)) / 100, items: o.items.map((i) => ({ id: i.id, name: i.title, price: i.price, qty: i.qty })) });
+      }
       if (!settled) {
         tries++;
         if (tries > 40) setWaitedTooLong(true);

@@ -4,14 +4,18 @@ const isDev = process.env.NODE_ENV !== "production";
  * Where the browser may load things from. Anything not listed here is blocked.
  * 'unsafe-inline' scripts are needed by Next.js's own inline bootstrap code; moving to nonces needs a middleware.
  */
+// Analytics hosts are allowed only when their ids are set at build time (they load only after cookie consent).
+const ga = process.env.NEXT_PUBLIC_GA_ID ? { script: " https://www.googletagmanager.com", connect: " https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com", img: " https://www.google-analytics.com https://www.googletagmanager.com" } : { script: "", connect: "", img: "" };
+const meta = process.env.NEXT_PUBLIC_META_PIXEL_ID ? { script: " https://connect.facebook.net", connect: " https://www.facebook.com https://connect.facebook.net", img: " https://www.facebook.com" } : { script: "", connect: "", img: "" };
+
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${ga.script}${meta.script}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com data:",
-  "img-src 'self' data: blob: https://res.cloudinary.com",
+  `img-src 'self' data: blob: https://res.cloudinary.com${ga.img}${meta.img}`,
   "media-src 'self' https://res.cloudinary.com",
-  "connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com",
+  `connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com${ga.connect}${meta.connect}`,
   "frame-src https://maps.google.com https://www.google.com",
   "object-src 'none'",
   "base-uri 'self'",

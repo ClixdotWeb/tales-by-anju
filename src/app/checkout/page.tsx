@@ -9,6 +9,7 @@ import { CHECKOUT_COUNTRIES, bookWeight, shippingAfterCoupon } from "@/lib/shop"
 import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { shopCurrency } from "@/lib/currency";
+import { track } from "@/lib/analytics";
 import { Breadcrumbs, EmptyState, TaxNote } from "@/components/ui";
 import CouponBox from "@/components/cart/CouponBox";
 import Select from "@/components/Select";
@@ -52,6 +53,12 @@ export default function CheckoutPage() {
     setF((s) => ({ ...s, email: s.email || user?.email || "", name: s.name || a?.name || user?.name || "", ...(a && !s.line1 ? { phone: a.phone, line1: a.line1, line2: a.line2 ?? "", city: a.city, state: a.state, postcode: a.postcode, country: a.country } : {}) }));
   }, [hydrated, addresses]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const began = useRef(false);
+  useEffect(() => {
+    if (!hydrated || began.current || !lines.length) return;
+    began.current = true;
+    track("begin_checkout", { currency: shopCurrency(), value: subtotal - discount, items: lines.map((l) => ({ id: l.book.id, name: l.book.titleEn ?? l.book.title, price: l.book.price, qty: l.qty })) });
+  }, [hydrated, lines.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const grams = lines.reduce((g, l) => g + bookWeight(l.book) * l.qty, 0);
   const methods = useMemo(() => shippingMethods(f.country, subtotal - discount, shippingRates, grams), [shippingRates, f.country, subtotal, discount, grams]);
   const method = methods.find((m) => m.id === ship) ?? methods[0];
