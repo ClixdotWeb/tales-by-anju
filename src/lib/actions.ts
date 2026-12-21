@@ -196,6 +196,59 @@ export async function updateAccount(input: { name?: string; email?: string; pass
   });
 }
 
+/** Orders in these states are still being handled, so the account can't be deleted yet. */
+const OPEN_ORDER_STATES: OrderStatus[] = ["Placed", "Confirmed", "Packed", "Shipped", "Out for delivery", "Delivery failed"];
+
+/**
+ * "Delete my account": needs the current password. Personal data is removed: the account, sessions, saved addresses,
+ * cart, newsletter sign-up and email links are deleted; past orders, returns, coupon use and order history keep only an
+ * anonymous stand-in instead of the email, name, phone and address; reviews show as "Former customer". Issued invoices
+ * and credit notes are kept unchanged, as the law requires the shop to keep its tax records.
+ */
+export async function deleteMyAccount(input: { password: string }) {
+  return act(async () => {
+    const me = await requireUser();
+    await rateLimit(`delete-account:${me.id}`, 5, 60 * 60_000);
+    if (me.role === "admin") throw new UserError("The shop admin account can't be deleted here.");
+    const [row] = await db().select({ h: t.users.passwordHash }).from(t.users).where(eq(t.users.id, me.id)).limit(1);
+    if (!row || !(await verifyPassword(String(input?.password ?? ""), row.h))) throw new UserError("Your password is not correct.");
+    // Orders are only linked to accounts that confirmed the email address.
+    const email = me.verified ? me.email : null;
+    if (email) {
+      const open = await db().select({ id: t.orders.id }).from(t.orders).where(and(eq(t.orders.email, email), inArray(t.orders.status, OPEN_ORDER_STATES))).limit(1);
+      if (open.length) throw new UserError("You have an order that's still being handled. Please wait until it's delivered or cancelled, or contact us.");
+      const openReturn = await db().select({ id: t.returns.id }).from(t.returns).where(and(eq(t.returns.email, email), inArray(t.returns.status, ["Requested", "Approved", "Received"]))).limit(1);
+      if (openReturn.length) throw new UserError("You have a return in progress. Please wait until it's finished, or contact us.");
+    }
+    const stand = `deleted-${crypto.createHash("sha256").update(`${me.id}:${me.email}`).digest("hex").slice(0, 16)}@anonymised.invalid`;
+    await db().transaction(async (tx) => {
+      if (email) {
+        const orders = await tx.select({ id: t.orders.id, data: t.orders.data }).from(t.orders).where(eq(t.orders.email, email));
+        for (const o of orders) {
+          const a = o.data.address;
+          await tx.update(t.orders).set({
+            email: stand,
+            data: { ...o.data, email: stand, notes: undefined, address: { name: "Deleted customer", phone: "", line1: "", line2: "", city: "", state: "", postcode: "", country: a?.country ?? "" } },
+          }).where(eq(t.orders.id, o.id));
+        }
+        const returns = await tx.select({ id: t.returns.id, data: t.returns.data }).from(t.returns).where(eq(t.returns.email, email));
+        for (const r of returns) await tx.update(t.returns).set({ email: stand, data: { ...r.data, email: stand, reason: "(removed)", photos: [] } }).where(eq(t.returns.id, r.id));
+        await tx.update(t.couponRedemptions).set({ email: stand }).where(eq(t.couponRedemptions.email, email));
+        await tx.update(t.orderEvents).set({ actorEmail: null }).where(eq(t.orderEvents.actorEmail, email));
+        await tx.delete(t.subscribers).where(eq(t.subscribers.email, email));
+        await tx.delete(t.prebookings).where(eq(t.prebookings.email, email));
+      }
+      const reviews = await tx.select({ id: t.reviews.id, data: t.reviews.data }).from(t.reviews).where(eq(t.reviews.userId, me.id));
+      for (const r of reviews) await tx.update(t.reviews).set({ data: { ...r.data, name: "Former customer" } }).where(eq(t.reviews.id, r.id));
+      // Sessions, email links, addresses and the cart go with the user row (ON DELETE CASCADE).
+      await tx.delete(t.users).where(eq(t.users.id, me.id));
+    });
+    await destroySession();
+    refresh();
+    return null;
+  });
+}
+
 /** Newsletter sign-up. Answers the same whether or not the address was already on the list. */
 export async function subscribeNewsletter(input: { email: string; source?: string; website?: string }) {
   return act(async () => {

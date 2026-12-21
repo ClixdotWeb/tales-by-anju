@@ -460,6 +460,27 @@ if (DATABASE_URL) {
   check("cart follows the customer: merged on login, larger quantity kept, unknown books dropped", merged.ok && merged.data.length === 1 && merged.data[0].id === bookId && merged.data[0].qty === 2, JSON.stringify(merged.data ?? merged.error));
   check("deleting an address", (await buyer.call("deleteAddress", a1.data[0].id)).data?.length === 0);
 
+  // --- "Delete my account": personal data removed, orders anonymised, invoices kept
+  const delEmail = `smoke+del${run}@example.com`;
+  const del = new Client(rnd());
+  await del.call("register", { name: "Leaving Reader", email: delEmail, password: "smoke-pass-1" });
+  await sql`update users set email_verified_at = now() where email = ${delEmail}`;
+  await del.call("subscribeNewsletter", { email: delEmail, source: "footer" });
+  await del.call("saveAddress", addr);
+  const dOrder = (await order(new Client(rnd()), { email: delEmail })).data; await pay(dOrder);
+  check("account deletion needs the password", /not correct/.test((await del.call("deleteMyAccount", { password: "wrong" })).error ?? ""));
+  check("…and waits for open orders", /still being handled/.test((await del.call("deleteMyAccount", { password: "smoke-pass-1" })).error ?? ""));
+  for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", dOrder.id, st);
+  const invBefore = (await admin.call("orderDocuments", dOrder.id)).data?.find((d) => d.kind === "invoice")?.number;
+  const gone = await del.call("deleteMyAccount", { password: "smoke-pass-1" });
+  const [userLeft] = await sql`select count(*)::int n from users where email = ${delEmail}`;
+  const [subLeft] = await sql`select count(*)::int n from subscribers where email = ${delEmail}`;
+  const anon = (await admin.call("getOrder", dOrder.id)).data;
+  const invAfter = (await admin.call("orderDocuments", dOrder.id)).data?.find((d) => d.kind === "invoice")?.number;
+  check("account, newsletter sign-up and session are gone", gone.ok && userLeft.n === 0 && subLeft.n === 0 && !(await del.call("loadMine")).ok, JSON.stringify({ e: gone.error, u: userLeft.n, s: subLeft.n }));
+  check("past orders keep no email, name, phone or address", /@anonymised\.invalid$/.test(anon.email) && anon.address.name === "Deleted customer" && !anon.address.line1 && !anon.address.phone, JSON.stringify(anon.address));
+  check("issued invoices are kept", !!invBefore && invBefore === invAfter);
+
   // --- review request email: once per order, REVIEW_REQUEST_DAYS after delivery
   if (process.env.CRON_SECRET) {
     await sql`update orders set delivered_at = now() - interval '6 days', review_requested_at = null where id = ${bo.data.id}`;
@@ -490,6 +511,8 @@ if (DATABASE_URL) {
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
   await sql`delete from returns where email like 'smoke+%@example.com'`;
   await sql`delete from invoices where order_id in (select id from orders where email like 'smoke+%@example.com')`;
+  await sql`delete from invoices where order_id = ${dOrder.id}`;
+  await sql`delete from orders where id = ${dOrder.id}`;
   await sql`delete from orders where email like 'smoke+%@example.com'`;
   await sql`delete from users where email like 'smoke+%@example.com'`;
   await sql`delete from subscribers where email like 'smoke+%@example.com'`;

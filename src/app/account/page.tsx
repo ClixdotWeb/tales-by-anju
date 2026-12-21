@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { useShop, useHydrated, useUI, useData } from "@/lib/store";
 import { formatMinor, formatPrice } from "@/lib/currency";
-import { cancelMyOrder } from "@/lib/actions";
+import { cancelMyOrder, deleteMyAccount } from "@/lib/actions";
 import OrderDocuments from "@/components/OrderDocuments";
 import { shrinkPhoto } from "@/lib/photos";
 import { CUSTOMER_CANCELLABLE, MAX_RETURN_PHOTOS, returnDeadline } from "@/lib/shop";
@@ -160,6 +160,47 @@ function OrderCard({ o }: { o: Order }) {
 
 const EMPTY: Omit<Address, "id"> = { name: "", phone: "", line1: "", line2: "", city: "", state: "", postcode: "", country: "India" };
 
+type Tab = "orders" | "addresses" | "privacy";
+
+/** "Delete my account": password + typed confirmation. */
+function DeleteAccount() {
+  const router = useRouter();
+  const toast = useUI((s) => s.toast);
+  const [pw, setPw] = useState("");
+  const [sure, setSure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return (
+    <section className="card p-6" aria-labelledby="del-h">
+      <h2 id="del-h" className="text-2xl font-bold">Delete my account</h2>
+      <p className="mt-2 text-sm text-muted">
+        This deletes your account, saved addresses, cart and newsletter sign-up. Your past orders stay in our records without your name,
+        email, phone or address. Invoices already issued are kept, because we&apos;re required to keep tax records. Your reviews stay, signed
+        &quot;Former customer&quot;. This can&apos;t be undone.
+      </p>
+      <form
+        className="mt-4 grid gap-3 sm:max-w-sm"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (sure.trim().toUpperCase() !== "DELETE") return setErr("Type DELETE to confirm.");
+          setBusy(true);
+          const r = await deleteMyAccount({ password: pw });
+          setBusy(false);
+          if (!r.ok) return setErr(r.error);
+          toast("Your account has been deleted.");
+          router.push("/");
+          router.refresh();
+        }}
+      >
+        <div><label htmlFor="del-pw" className="label">Your password</label><input id="del-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} className="input" /></div>
+        <div><label htmlFor="del-ok" className="label">Type DELETE to confirm</label><input id="del-ok" value={sure} onChange={(e) => setSure(e.target.value)} className="input" /></div>
+        {err && <p role="alert" className="text-sm text-[#7A2E2E]">{err}</p>}
+        <button disabled={busy} className="btn w-fit bg-[#7A2E2E] text-white">{busy ? "Deleting…" : "Delete my account"}</button>
+      </form>
+    </section>
+  );
+}
+
 function Addresses() {
   // Saved in the account (server), so they're there on every device.
   const addresses = useData((s) => s.addresses);
@@ -214,7 +255,7 @@ export default function AccountPage() {
   const orders = useData((s) => s.orders);
   const wish = useShop((s) => s.wishlist.length);
   const router = useRouter();
-  const [tab, setTab] = useState<"orders" | "addresses">("orders");
+  const [tab, setTab] = useState<Tab>("orders");
   const [trackId, setTrackId] = useState("");
   const [tracked, setTracked] = useState<Order | null | undefined>(undefined);
   const loadPrivate = useData((s) => s.loadPrivate);
@@ -232,7 +273,7 @@ export default function AccountPage() {
       <VerifyBanner />
       <div className="container grid gap-8 py-10 lg:grid-cols-[240px_1fr]">
         <nav aria-label="Account" className="flex gap-2 lg:flex-col">
-          {([["orders", `Orders (${mine.length})`], ["addresses", "Addresses"]] as const).map(([k, l]) => (
+          {(([["orders", `Orders (${mine.length})`], ["addresses", "Addresses"]] as [Tab, string][]).concat(user.role === "admin" ? [] : [["privacy", "Privacy & account"]])).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} aria-current={tab === k} className={clsx("rounded-full px-4 py-2.5 text-left text-sm font-semibold", tab === k ? "bg-gold" : "hover:bg-page")}>{l}</button>
           ))}
           <Link href="/wishlist" className="rounded-full px-4 py-2.5 text-sm font-semibold hover:bg-page">Wishlist ({wish})</Link>
@@ -252,7 +293,7 @@ export default function AccountPage() {
                 <ul className="space-y-4">{mine.map((o) => <OrderCard key={o.id} o={o} />)}</ul>
               )}
             </>
-          ) : <Addresses />}
+          ) : tab === "addresses" ? <Addresses /> : <DeleteAccount />}
         </div>
       </div>
     </>
