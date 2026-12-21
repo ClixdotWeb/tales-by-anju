@@ -1,4 +1,5 @@
 "use client";
+import Captcha, { captchaOn } from "./Captcha";
 
 import { useState } from "react";
 import { useShop, useUI, useData } from "@/lib/store";
@@ -11,6 +12,8 @@ export default function ContactForm() {
   const [sent, setSent] = useState(false);
   const toast = useUI((s) => s.toast);
   const addEnquiry = useData((s) => s.addEnquiry);
+  const [captcha, setCaptcha] = useState("");
+  const [tries, setTries] = useState(0);
   const set = (k: keyof F) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value });
 
   const submit = async (e: React.FormEvent) => {
@@ -21,7 +24,10 @@ export default function ContactForm() {
     if (f.message.trim().length < 10) er.message = "Please write a few more words.";
     setErrors(er);
     if (Object.keys(er).length) return;
-    if (!(await addEnquiry({ name: f.name.trim(), email: f.email.trim(), topic: f.topic, message: f.message.trim() }))) return;
+    if (captchaOn && !captcha) return toast("Please wait for the security check to finish.", { tone: "error" });
+    const sentOk = await addEnquiry({ name: f.name.trim(), email: f.email.trim(), topic: f.topic, message: f.message.trim(), captcha });
+    setTries((n) => n + 1);
+    if (!sentOk) return;
     setSent(true);
     toast("Message sent! We'll reply within one working day.");
   };
@@ -57,6 +63,7 @@ export default function ContactForm() {
         </div>
       </fieldset>
       <div className="sm:col-span-2"><label htmlFor="ct-message" className="label">Message</label><textarea id="ct-message" rows={6} value={f.message} onChange={set("message")} aria-invalid={!!errors.message} aria-describedby={errors.message ? "ct-message-err" : undefined} className="input" />{err("message")}</div>
+      <div className="sm:col-span-2"><Captcha action="contact" onToken={setCaptcha} resetKey={tries} /></div>
       <button className="btn-gold self-start py-3 sm:col-span-2 sm:justify-self-start sm:px-10">Send message</button>
     </form>
   );

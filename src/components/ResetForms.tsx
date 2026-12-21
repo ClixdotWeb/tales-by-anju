@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Captcha, { captchaOn } from "./Captcha";
 import { useState } from "react";
 import { useUI } from "@/lib/store";
 import { requestPasswordReset, resetPassword } from "@/lib/actions";
@@ -20,13 +21,17 @@ export function ForgotPasswordForm() {
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState("");
+  const [tries, setTries] = useState(0);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    if (captchaOn && !captcha) return setError("Please wait for the security check to finish.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("Please enter a valid email.");
     setBusy(true);
-    const r = await requestPasswordReset({ email });
+    const r = await requestPasswordReset({ email, captcha });
     setBusy(false);
+    setTries((n) => n + 1);
     if (!r.ok) return setError(r.error);
     setError(""); setSent(true);
   };
@@ -36,6 +41,7 @@ export function ForgotPasswordForm() {
     ) : (
       <form onSubmit={submit} noValidate className="mt-6 space-y-4">
         <div><label htmlFor="fp-email" className="label">Email</label><input id="fp-email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} className="input" /></div>
+        <Captcha action="reset" onToken={setCaptcha} resetKey={tries} />
         {error && <p role="alert" className="text-sm text-[#7A2E2E]">{error}</p>}
         <button disabled={busy} className="btn-gold w-full py-3 disabled:opacity-60">{busy ? "Please wait…" : "Send reset link"}</button>
         <p className="text-center text-sm"><Link href="/login" className="font-semibold underline">Back to log in</Link></p>

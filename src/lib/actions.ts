@@ -5,7 +5,9 @@
  * Admin actions check the session on the server, so the browser can't skip the login.
  */
 import crypto from "node:crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { verifyCaptcha } from "./server/captcha";
+import { clientIp } from "./server/ip";
 import { revalidateTag } from "next/cache";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./server/db";
@@ -80,6 +82,12 @@ const DUMMY_HASH = "$2b$11$eCvNIHc2F6hfaH.VjYPKuuOetZqD7EOHyUlB.8k3RfvuRCsk2QHKe
 const dbCode = (e: unknown) => (e as { code?: string; cause?: { code?: string } })?.code ?? (e as { cause?: { code?: string } })?.cause?.code;
 const refresh = () => revalidateTag(STORE_TAG);
 
+/** Cloudflare Turnstile check (passes when Turnstile isn't configured). */
+async function requireCaptcha(token: unknown, action: string) {
+  const ip = clientIp((await headers()).get("x-forwarded-for"));
+  if (!(await verifyCaptcha(token, ip, { expectedAction: action }))) throw new UserError("Please complete the check that you're not a robot, then try again.");
+}
+
 /* ================= Accounts ================= */
 const publicUser = (u: { name: string; email: string; role: "customer" | "admin"; emailVerifiedAt: Date | null }): User => ({ name: u.name, email: u.email, role: u.role, verified: !!u.emailVerifiedAt });
 
@@ -88,8 +96,9 @@ async function sendVerification(u: { id: number; name: string; email: string }, 
   sendMailLater({ to: u.email, ...(welcome ? welcomeEmail(u, link) : verifyEmail(u, link)) });
 }
 
-export async function login(input: { email: string; password: string }) {
+export async function login(input: { email: string; password: string; captcha?: string }) {
   return act<User>(async () => {
+    await requireCaptcha(input?.captcha, "login");
     const e = email(input.email);
     await rateLimit("login-ip", 30);
     await rateLimitAll(`login:${e}`, 10);
@@ -101,8 +110,9 @@ export async function login(input: { email: string; password: string }) {
   });
 }
 
-export async function register(input: { name: string; email: string; password: string }) {
+export async function register(input: { name: string; email: string; password: string; captcha?: string }) {
   return act<User>(async () => {
+    await requireCaptcha(input?.captcha, "register");
     const name = str(input.name, "Name", { min: 2, max: 80 });
     const e = email(input.email);
     const password = str(input.password, "Password", { min: MIN_PASSWORD, max: MAX_PASSWORD });
@@ -136,8 +146,9 @@ export async function resendVerification() {
 }
 
 /** Always answers the same, so it can't be used to find out who has an account. */
-export async function requestPasswordReset(input: { email: string }) {
+export async function requestPasswordReset(input: { email: string; captcha?: string }) {
   return act(async () => {
+    await requireCaptcha(input?.captcha, "reset");
     const e = email(input.email);
     await rateLimit("reset", 5, 60 * 60_000);
     await rateLimitAll(`reset:${e}`, 3, 60 * 60_000);
@@ -548,8 +559,9 @@ export async function abandonCheckout(orderId: string) {
  * Reviews come only from signed-in customers (with a confirmed email) who have a Delivered order containing the
  * book, one per customer per book. They start "pending" and are public only after the admin approves them.
  */
-export async function addReview(input: { bookId: string; name: string; rating: number; text: string; photos?: string[] }) {
+export async function addReview(input: { bookId: string; name: string; rating: number; text: string; photos?: string[]; captcha?: string }) {
   return act<Review>(async () => {
+    await requireCaptcha(input?.captcha, "review");
     const me = await getCurrentUser();
     if (!me) throw new UserError("Please log in to write a review. Reviews are from customers who bought the book.");
     if (!me.verified) throw new UserError("Please confirm your email address first. We sent you a link when you signed up.");
@@ -587,8 +599,9 @@ export async function addReview(input: { bookId: string; name: string; rating: n
   });
 }
 
-export async function addEnquiry(input: { name: string; email: string; topic: string; message: string }) {
+export async function addEnquiry(input: { name: string; email: string; topic: string; message: string; captcha?: string }) {
   return act(async () => {
+    await requireCaptcha(input?.captcha, "contact");
     await rateLimit("enquiry", 5, 60 * 60_000);
     const en: Enquiry = {
       id: crypto.randomUUID(), name: str(input.name, "Name", { min: 2, max: 100 }), email: email(input.email),

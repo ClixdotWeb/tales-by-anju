@@ -36,16 +36,16 @@ export interface DataState extends InitialData {
   allReviews: Review[];
   privateLoaded: boolean;
 
-  login: (email: string, password: string) => Promise<string | null>;
-  register: (u: { name: string; email: string; password: string }) => Promise<string | null>;
+  login: (email: string, password: string, captcha?: string) => Promise<string | null>;
+  register: (u: { name: string; email: string; password: string; captcha?: string }) => Promise<string | null>;
   logout: () => Promise<void>;
   updateAccount: (patch: { name?: string; email?: string; password?: string; currentPassword?: string }) => Promise<string | null>;
   loadPrivate: () => Promise<void>;
   fetchOrder: (id: string) => Promise<Order | null>;
 
   placeOrder: (o: api.PlaceOrderInput) => Promise<api.PlacedOrder | string>;
-  addReview: (r: Omit<Review, "id" | "date">) => Promise<boolean>;
-  addEnquiry: (e: Omit<Enquiry, "id" | "status" | "createdAt">) => Promise<boolean>;
+  addReview: (r: Omit<Review, "id" | "date"> & { captcha?: string }) => Promise<boolean>;
+  addEnquiry: (e: Omit<Enquiry, "id" | "status" | "createdAt"> & { captcha?: string }) => Promise<boolean>;
   requestReturn: (orderId: string, reason: string, photos?: string[]) => Promise<boolean>;
 
   patchBook: (id: string, patch: Partial<Book> & { deleted?: boolean }) => Promise<boolean>;
@@ -97,8 +97,8 @@ const createDataStore = (init: InitialData) =>
       privateLoaded: false,
 
       /* ----- accounts ----- */
-      login: async (email, password) => {
-        const r = await api.login({ email, password });
+      login: async (email, password, captcha) => {
+        const r = await api.login({ email, password, captcha });
         if (!r.ok) return r.error;
         set({ user: r.data, privateLoaded: false, orders: [], returns: [] });
         return null;

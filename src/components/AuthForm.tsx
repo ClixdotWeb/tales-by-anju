@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Captcha, { captchaOn } from "./Captcha";
 import { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useUI, useData } from "@/lib/store";
@@ -19,11 +20,14 @@ function Inner({ mode }: { mode: "login" | "register" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState("");
+  const [tries, setTries] = useState(0);
 
   /** "Forgot?": with an email typed in, send the reset link right away; otherwise open the page that asks for it. */
   const forgot = async () => {
     if (busy) return;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return router.push("/forgot-password");
+    // With Turnstile on, the reset request needs its own check: use the page that has it.
+    if (captchaOn || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return router.push("/forgot-password");
     setBusy(true);
     const r = await requestPasswordReset({ email });
     setBusy(false);
@@ -39,9 +43,11 @@ function Inner({ mode }: { mode: "login" | "register" }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError("Please enter a valid email.");
     if (mode === "register" && password.length < 8) return setError("Password must be at least 8 characters.");
     if (!password) return setError("Please enter your password.");
+    if (captchaOn && !captcha) return setError("Please wait for the security check to finish.");
     setBusy(true);
-    const err = mode === "login" ? await login(email, password) : await register({ name: name.trim(), email, password });
+    const err = mode === "login" ? await login(email, password, captcha) : await register({ name: name.trim(), email, password, captcha });
     setBusy(false);
+    setTries((n) => n + 1);
     if (err) return setError(err);
     toast(mode === "login" ? "Welcome back!" : "Account created. Welcome to Tales by Anju!");
     router.push(next);
@@ -65,6 +71,7 @@ function Inner({ mode }: { mode: "login" | "register" }) {
             <input id="a-pass" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="input" />
           </div>
           {error && <p role="alert" className="text-sm text-[#7A2E2E]">{error}</p>}
+          <Captcha action={mode} onToken={setCaptcha} resetKey={tries} />
           <button disabled={busy} className="btn-gold w-full py-3 disabled:opacity-60">{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>
         </form>
         <p className="mt-6 text-center text-sm">

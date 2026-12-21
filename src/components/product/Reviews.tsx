@@ -8,6 +8,7 @@ import { Stars } from "../ui";
 import { Star } from "../Icons";
 import { MAX_REVIEW_PHOTOS } from "@/lib/shop";
 import { shrinkPhoto } from "@/lib/photos";
+import Captcha, { captchaOn } from "../Captcha";
 
 export default function Reviews({ book }: { book: Book }) {
   const all = useData((s) => s.reviews);
@@ -23,6 +24,8 @@ export default function Reviews({ book }: { book: Book }) {
   const [text, setText] = useState("");
   const [err, setErr] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [captcha, setCaptcha] = useState("");
+  const [tries, setTries] = useState(0);
   const addPhotos = async (files: FileList | null) => {
     if (!files) return;
     try {
@@ -36,7 +39,10 @@ export default function Reviews({ book }: { book: Book }) {
     e.preventDefault();
     if (!rating) return setErr("Please choose a star rating.");
     if (text.trim().length < 10) return setErr("Please write at least 10 characters.");
-    if (!(await addReview({ bookId: book.id, name: name.trim() || user?.name || "Reader", rating, text: text.trim(), photos }))) return;
+    if (captchaOn && !captcha) return setErr("Please wait for the security check to finish.");
+    const saved = await addReview({ bookId: book.id, name: name.trim() || user?.name || "Reader", rating, text: text.trim(), photos, captcha });
+    setTries((n) => n + 1);
+    if (!saved) return;
     setErr(""); setRating(0); setText(""); setName(""); setPhotos([]);
     toast("Thanks for your review! It will appear here once we've checked it.");
   };
@@ -112,6 +118,7 @@ export default function Reviews({ book }: { book: Book }) {
           </div>
         )}
         {err && <p className="mt-2 text-sm text-[#7A2E2E]" role="alert">{err}</p>}
+        <Captcha action="review" onToken={setCaptcha} resetKey={tries} />
         <button className="btn-gold mt-4 w-full">Submit review</button>
       </form>
       )}
