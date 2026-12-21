@@ -560,6 +560,27 @@ if (DATABASE_URL) {
   check("rate limits are counted in Postgres, with hashed keys (no IPs or emails stored)", rl.length > 0 && rl.every((r) => /^[0-9a-f]{64}$/.test(r.key)));
   check("the client-ip check is admin only", (await admin.get("/api/admin/client-ip")).status === 200 && (await new Client(rnd()).get("/api/admin/client-ip")).status === 404);
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
+  // --- admin two-factor sign-in (TOTP)
+  const totp = (secret, step) => {
+    const B = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"; let bits = 0, val = 0; const out = [];
+    for (const c of secret) { val = (val << 5) | B.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+    const ctr = Buffer.alloc(8); ctr.writeBigUInt64BE(BigInt(step));
+    const h = createHmac("sha1", Buffer.from(out)).update(ctr).digest(); const o = h[h.length - 1] & 15;
+    return String((((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1e6).padStart(6, "0");
+  };
+  const step = () => Math.floor(Date.now() / 30000);
+  const setup = await admin.call("startTwoFactorSetup");
+  check("2FA set-up gives a secret and an otpauth link", setup.ok && /^[A-Z2-7]{32}$/.test(setup.data.secret) && setup.data.uri.startsWith("otpauth://totp/"));
+  check("…a wrong code doesn't turn it on", !(await admin.call("confirmTwoFactorSetup", "000000")).ok);
+  const s0 = step();
+  check("…the app's code does", (await admin.call("confirmTwoFactorSetup", totp(setup.data.secret, s0))).ok);
+  const tfa = new Client(rnd());
+  check("with 2FA on, the password alone isn't enough", /authenticator app/.test((await tfa.call("login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD })).error ?? ""));
+  check("…a wrong code is refused", !(await tfa.call("login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, totp: "000000" })).ok);
+  check("…a code already used is refused", !(await tfa.call("login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, totp: totp(setup.data.secret, s0) })).ok);
+  check("…the next code works", (await tfa.call("login", { email: ADMIN_EMAIL, password: ADMIN_PASSWORD, totp: totp(setup.data.secret, s0 + 1) })).ok && (await tfa.call("loadAdmin")).ok);
+  await sql`update users set totp_secret = null, totp_pending = null, totp_last_step = null where email = ${ADMIN_EMAIL.toLowerCase()}`;
+
   await sql`delete from returns where email like 'smoke+%@example.com'`;
   await sql`delete from invoices where order_id in (select id from orders where email like 'smoke+%@example.com')`;
   await sql`delete from invoices where order_id = ${dOrder.id}`;

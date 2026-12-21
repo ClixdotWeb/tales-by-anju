@@ -115,6 +115,8 @@ export interface User {
   role: "customer" | "admin";
   /** Has confirmed their email address (accounts only; orders stay hidden until then). */
   verified?: boolean;
+  /** Admin only: two-factor sign-in is on. */
+  twoFactor?: boolean;
 }
 
 /** Everything printed on an invoice or credit note, frozen when it is issued. Amounts in minor units. */

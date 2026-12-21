@@ -21,6 +21,8 @@ function Inner({ mode }: { mode: "login" | "register" }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [captcha, setCaptcha] = useState("");
+  const [totp, setTotp] = useState("");
+  const [askTotp, setAskTotp] = useState(false);
   const [tries, setTries] = useState(0);
 
   /** "Forgot?": with an email typed in, send the reset link right away; otherwise open the page that asks for it. */
@@ -45,9 +47,10 @@ function Inner({ mode }: { mode: "login" | "register" }) {
     if (!password) return setError("Please enter your password.");
     if (captchaOn && !captcha) return setError("Please wait for the security check to finish.");
     setBusy(true);
-    const err = mode === "login" ? await login(email, password, captcha) : await register({ name: name.trim(), email, password, captcha });
+    const err = mode === "login" ? await login(email, password, captcha, askTotp ? totp : undefined) : await register({ name: name.trim(), email, password, captcha });
     setBusy(false);
     setTries((n) => n + 1);
+    if (err && /authenticator app/.test(err)) { setAskTotp(true); setTotp(""); }
     if (err) return setError(err);
     toast(mode === "login" ? "Welcome back!" : "Account created. Welcome to Tales by Anju!");
     router.push(next);
@@ -71,6 +74,9 @@ function Inner({ mode }: { mode: "login" | "register" }) {
             <input id="a-pass" type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} className="input" />
           </div>
           {error && <p role="alert" className="text-sm text-[#7A2E2E]">{error}</p>}
+          {askTotp && mode === "login" && (
+            <div><label htmlFor="a-totp" className="label">Code from your authenticator app</label><input id="a-totp" value={totp} onChange={(e) => setTotp(e.target.value)} inputMode="numeric" autoComplete="one-time-code" autoFocus className="input font-mono" placeholder="123456" /></div>
+          )}
           <Captcha action={mode} onToken={setCaptcha} resetKey={tries} />
           <button disabled={busy} className="btn-gold w-full py-3 disabled:opacity-60">{busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}</button>
         </form>

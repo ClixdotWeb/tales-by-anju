@@ -84,7 +84,8 @@ async function run(d: ReturnType<typeof drizzle<typeof schema>>) {
         await d.transaction(async (tx) => {
           const [u] = await tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
           if (u) {
-            await tx.update(users).set({ role: "admin", passwordHash, emailVerifiedAt: new Date() }).where(eq(users.id, u.id));
+            // Recovery also clears two-factor sign-in (a lost phone would otherwise lock the admin out for good).
+            await tx.update(users).set({ role: "admin", passwordHash, emailVerifiedAt: new Date(), totpSecret: null, totpPending: null, totpLastStep: null }).where(eq(users.id, u.id));
             await tx.delete(sessions).where(eq(sessions.userId, u.id));
           } else {
             await tx.insert(users).values({ email, name: "Anju", passwordHash, role: "admin", emailVerifiedAt: new Date() });

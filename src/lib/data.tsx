@@ -36,7 +36,7 @@ export interface DataState extends InitialData {
   allReviews: Review[];
   privateLoaded: boolean;
 
-  login: (email: string, password: string, captcha?: string) => Promise<string | null>;
+  login: (email: string, password: string, captcha?: string, totp?: string) => Promise<string | null>;
   register: (u: { name: string; email: string; password: string; captcha?: string }) => Promise<string | null>;
   logout: () => Promise<void>;
   updateAccount: (patch: { name?: string; email?: string; password?: string; currentPassword?: string }) => Promise<string | null>;
@@ -97,8 +97,8 @@ const createDataStore = (init: InitialData) =>
       privateLoaded: false,
 
       /* ----- accounts ----- */
-      login: async (email, password, captcha) => {
-        const r = await api.login({ email, password, captcha });
+      login: async (email, password, captcha, totp) => {
+        const r = await api.login({ email, password, captcha, totp });
         if (!r.ok) return r.error;
         set({ user: r.data, privateLoaded: false, orders: [], returns: [] });
         return null;

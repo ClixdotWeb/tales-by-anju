@@ -41,18 +41,18 @@ export async function destroySession() {
 }
 
 /** The signed-in person for this request, or null. Cached per request. `verified` = they have confirmed their email address. */
-export const getCurrentUser = cache(async (): Promise<(User & { id: number; verified: boolean }) | null> => {
+export const getCurrentUser = cache(async (): Promise<(User & { id: number; verified: boolean; twoFactor: boolean }) | null> => {
   const token = (await cookies()).get(COOKIE)?.value;
   if (!token || !dbUsable()) return null;
   try {
     const rows = await db()
-      .select({ id: users.id, name: users.name, email: users.email, role: users.role, verifiedAt: users.emailVerifiedAt })
+      .select({ id: users.id, name: users.name, email: users.email, role: users.role, verifiedAt: users.emailVerifiedAt, totp: users.totpSecret })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(and(eq(sessions.id, sha256(token)), gt(sessions.expiresAt, new Date())))
       .limit(1);
     const r = rows[0];
-    return r ? { id: r.id, name: r.name, email: r.email, role: r.role, verified: !!r.verifiedAt } : null;
+    return r ? { id: r.id, name: r.name, email: r.email, role: r.role, verified: !!r.verifiedAt, twoFactor: !!r.totp } : null;
   } catch (e) {
     console.error("[db] Couldn't check the login session:", (e as Error).message);
     return null;
@@ -72,9 +72,15 @@ export async function requireVerifiedUser() {
   return u;
 }
 
-export async function requireAdmin() {
+/** ADMIN_2FA_REQUIRED=true: the admin must use two-factor sign-in before the dashboard works. */
+export const admin2faRequired = () => process.env.ADMIN_2FA_REQUIRED === "true";
+export const ADMIN_2FA_SETUP = "Two-factor sign-in is required for the admin. Set it up on the admin page first.";
+
+/** The signed-in admin. With ADMIN_2FA_REQUIRED, only an admin who has set up two-factor sign-in (unless `forSetup`). */
+export async function requireAdmin(opts: { forSetup?: boolean } = {}) {
   const u = await getCurrentUser();
   if (!u || u.role !== "admin") throw new UserError("Only the shop admin can do that. Please log in again.");
+  if (!opts.forSetup && admin2faRequired() && !u.twoFactor) throw new UserError(ADMIN_2FA_SETUP);
   return u;
 }
 

@@ -50,7 +50,7 @@ const orgLd = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [snapshot, me] = await Promise.all([getSnapshot(), getCurrentUser()]);
-  const user = me ? { name: me.name, email: me.email, role: me.role, verified: me.verified } : null;
+  const user = me ? { name: me.name, email: me.email, role: me.role, verified: me.verified, ...(me.role === "admin" ? { twoFactor: me.twoFactor } : {}) } : null;
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
       <head>

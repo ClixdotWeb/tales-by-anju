@@ -38,6 +38,11 @@ export const users = pgTable("users", {
   /** Set once the person has opened the link we emailed. Until then the account can't see orders placed with its email. */
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   createdAt: created(),
+  /** Two-factor sign-in (authenticator app). `totpSecret` is set once confirmed; `totpPending` while setting up. */
+  totpSecret: text("totp_secret"),
+  totpPending: text("totp_pending"),
+  /** Last 30-second step a code was used for, so a code can't be used twice. */
+  totpLastStep: integer("totp_last_step"),
 });
 
 /** One-time links sent by email (confirm address, reset password). `id` is the SHA-256 of the token in the link. */

@@ -7,12 +7,13 @@
 import crypto from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { verifyCaptcha } from "./server/captcha";
+import { newTotpSecret, totpUri, verifyTotp } from "./server/totp";
 import { clientIp } from "./server/ip";
 import { revalidateTag } from "next/cache";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./server/db";
 import * as t from "./server/schema";
-import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
+import { UserError, admin2faRequired, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
 import { AWAITING_PAYMENT, checkoutEnabled, randomId } from "./payment";
 import { formatMoney, fromMinor, roundMoney, shopCurrency } from "./currency";
 import { hashPassword, verifyPassword } from "./server/password";
@@ -89,6 +90,50 @@ async function requireCaptcha(token: unknown, action: string) {
 }
 
 /* ================= Accounts ================= */
+/** The login form shows the code field when it gets this message. */
+const TOTP_NEEDED = "Enter the 6-digit code from your authenticator app.";
+
+/** Starts setting up two-factor sign-in for the admin: a new secret to add to an authenticator app. */
+export async function startTwoFactorSetup() {
+  return act(async () => {
+    const me = await requireAdmin({ forSetup: true });
+    const secret = newTotpSecret();
+    await db().update(t.users).set({ totpPending: secret }).where(eq(t.users.id, me.id));
+    return { secret, uri: totpUri(secret, me.email) };
+  });
+}
+
+/** Turns two-factor sign-in on once a code from the app matches the new secret. Other sessions are signed out. */
+export async function confirmTwoFactorSetup(code: string) {
+  return act(async () => {
+    const me = await requireAdmin({ forSetup: true });
+    await rateLimit("totp-setup", 10, 15 * 60_000);
+    const [u] = await db().select({ pending: t.users.totpPending }).from(t.users).where(eq(t.users.id, me.id)).limit(1);
+    if (!u?.pending) throw new UserError("Start the set-up again.");
+    const step = verifyTotp(u.pending, String(code));
+    if (step === null) throw new UserError("That code doesn't match. Check the time on your phone and try the current code.");
+    await db().update(t.users).set({ totpSecret: u.pending, totpPending: null, totpLastStep: step }).where(eq(t.users.id, me.id));
+    await db().delete(t.sessions).where(eq(t.sessions.userId, me.id));
+    await createSession(me.id);
+    return null;
+  });
+}
+
+/** Turns two-factor sign-in off (needs a current code; not allowed while ADMIN_2FA_REQUIRED=true). */
+export async function disableTwoFactor(code: string) {
+  return act(async () => {
+    const me = await requireAdmin({ forSetup: true });
+    if (admin2faRequired()) throw new UserError("Two-factor sign-in is required on this shop (ADMIN_2FA_REQUIRED), so it can't be turned off.");
+    await rateLimit("totp-setup", 10, 15 * 60_000);
+    const [u] = await db().select({ secret: t.users.totpSecret, last: t.users.totpLastStep }).from(t.users).where(eq(t.users.id, me.id)).limit(1);
+    if (!u?.secret) return null;
+    if (verifyTotp(u.secret, String(code), { lastStep: u.last }) === null) throw new UserError("That code isn't right.");
+    await db().update(t.users).set({ totpSecret: null, totpPending: null, totpLastStep: null }).where(eq(t.users.id, me.id));
+    return null;
+  });
+}
+
+/* ---------------- sign-up / login ---------------- */
 const publicUser = (u: { name: string; email: string; role: "customer" | "admin"; emailVerifiedAt: Date | null }): User => ({ name: u.name, email: u.email, role: u.role, verified: !!u.emailVerifiedAt });
 
 async function sendVerification(u: { id: number; name: string; email: string }, welcome = false) {
@@ -96,7 +141,7 @@ async function sendVerification(u: { id: number; name: string; email: string }, 
   sendMailLater({ to: u.email, ...(welcome ? welcomeEmail(u, link) : verifyEmail(u, link)) });
 }
 
-export async function login(input: { email: string; password: string; captcha?: string }) {
+export async function login(input: { email: string; password: string; captcha?: string; totp?: string }) {
   return act<User>(async () => {
     await requireCaptcha(input?.captcha, "login");
     const e = email(input.email);
@@ -105,6 +150,13 @@ export async function login(input: { email: string; password: string; captcha?: 
     const [u] = await db().select().from(t.users).where(eq(t.users.email, e)).limit(1);
     const good = await verifyPassword(String(input.password ?? ""), u?.passwordHash ?? DUMMY_HASH);
     if (!u || !good) throw new UserError("Email or password is incorrect.");
+    // Two-factor sign-in: the password alone isn't enough; the code from the authenticator app is checked too.
+    if (u.totpSecret) {
+      if (!input.totp) throw new UserError(TOTP_NEEDED);
+      const step = verifyTotp(u.totpSecret, String(input.totp), { lastStep: u.totpLastStep });
+      if (step === null) throw new UserError("That code isn't right. Use the current 6-digit code from your authenticator app.");
+      await db().update(t.users).set({ totpLastStep: step }).where(eq(t.users.id, u.id));
+    }
     await createSession(u.id);
     return publicUser(u);
   });

@@ -10,6 +10,7 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
+import TwoFactor from "./TwoFactor";
 import { RETURN_TRANSITIONS, opsMetrics, ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
 import Select from "../Select";
@@ -742,6 +743,7 @@ export function SettingsSection() {
         {err && <p role="alert" className="mt-3 text-sm text-[#7A2E2E]">{err}</p>}
         <div className="mt-5 flex justify-end"><button className="btn-gold px-8">Save account</button></div>
       </form>
+      <div className="mt-5"><TwoFactor enabled={!!user.twoFactor} required={false} /></div>
 
     </div>
   );
