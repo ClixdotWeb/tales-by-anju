@@ -20,18 +20,18 @@ import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
 import { captureError } from "./server/monitoring";
 import { openCheckoutUrl, startCheckout } from "./server/checkout";
-import { releaseUnpaidOrder } from "./server/orders";
+import { cancelOrder, releaseUnpaidOrder } from "./server/orders";
 import { RefundError, requestRefund } from "./server/payments";
 import { stripe } from "./server/stripe";
 import { site } from "./site";
 import {
   enquiryCustomerEmail, enquiryShopEmail, orderEmail, orderShopEmail, prebookCustomerEmail, prebookShopEmail,
-  prebookStatusEmail, resetEmail, returnEmail, returnShopEmail, verifyEmail, welcomeEmail,
+  prebookStatusEmail, customerCancelShopEmail, resetEmail, returnEmail, returnShopEmail, verifyEmail, welcomeEmail,
 } from "./server/emailTemplates";
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -857,6 +857,42 @@ export async function refundOrder(id: string, amountMinor?: number) {
     const me = await requireAdmin();
     const r = await refundOrThrow(String(id), amountMinor === undefined || amountMinor === null ? undefined : Number(amountMinor), { type: "admin", userId: me.id, email: me.email }, amountMinor ? "partial refund by the shop" : "full refund by the shop");
     return { amount: r.amount, currency: r.currency, full: r.full };
+  });
+}
+
+/**
+ * "Cancel order" in My Orders (signed-in customer with a confirmed email, own order, not packed yet). A paid order is
+ * refunded in full through Stripe first; the stock goes back and the customer and shop are emailed.
+ */
+export async function cancelMyOrder(orderId: string) {
+  return act<Order>(async () => {
+    const me = await requireVerifiedUser();
+    await rateLimit("cancel-order", 10, 60 * 60_000);
+    const id = String(orderId);
+    const [o] = await db().select({ ...orderCols, email: t.orders.email }).from(t.orders).where(eq(t.orders.id, id)).limit(1);
+    if (!o || o.email !== me.email) throw new UserError("We couldn't find that order on your account.");
+    if (!(CUSTOMER_CANCELLABLE as readonly string[]).includes(o.status))
+      throw new UserError(o.status === "Cancelled" ? "This order is already cancelled." : "This order is already being packed or on its way, so it can't be cancelled. You can return it once it arrives.");
+    const actor = { type: "customer" as const, userId: me.id, email: me.email };
+    if (o.status === "Placed") {
+      // Unpaid: close the payment page (unless Stripe has just taken the payment), then release the stock.
+      if (o.stripeSessionId) {
+        const s = await stripe().checkout.sessions.retrieve(o.stripeSessionId).catch(() => null);
+        if (s?.status === "complete") throw new UserError("Your payment has just gone through. Please refresh and try again.");
+        if (s?.status === "open") await stripe().checkout.sessions.expire(o.stripeSessionId).catch(() => {});
+      }
+      if (!(await releaseUnpaidOrder(id, "Cancelled by the customer", { actor: "customer", actorEmail: me.email }))) throw new UserError("This order can no longer be cancelled. Please refresh.");
+    } else {
+      const paid = isPaidState(o.paymentStatus);
+      if (paid) await refundOrThrow(id, undefined, actor, "cancelled by the customer");
+      if (!(await cancelOrder(id, ["Confirmed"], actor, paid ? "Cancelled by the customer (refunded)" : "Cancelled by the customer")))
+        throw new UserError("This order is already being packed, so it can't be cancelled. Please contact us.");
+    }
+    const [next] = await db().select(orderCols).from(t.orders).where(eq(t.orders.id, id)).limit(1);
+    const done = toOrder(next);
+    sendMailLater({ to: done.email, ...orderEmail("Cancelled", done) }, { to: shopInbox(), ...customerCancelShopEmail(done, o.status !== "Placed" && isPaidState(o.paymentStatus)) });
+    refresh();
+    return done;
   });
 }
 

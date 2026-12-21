@@ -374,6 +374,21 @@ if (DATABASE_URL) {
   await admin.call("setReviewStatus", rv.data.id, "rejected");
   check("rejecting hides it again", !/aggregateRating/.test(await bookPage()));
 
+  // --- customer cancels from My Orders (before packing): paid → full refund; stock back
+  await admin.call("patchBook", bookId, { stock: 20 });
+  const cpaid = (await order(new Client(rnd()), { email: buyerEmail, items: [{ id: bookId, qty: 2 }] })).data; await pay(cpaid);
+  const cpaidRow = (await admin.call("getOrder", cpaid.id)).data, beforeC = await stockNow();
+  check("another customer can't cancel your order", !(await new Client(rnd()).call("cancelMyOrder", cpaid.id)).ok);
+  const cc = await buyer.call("cancelMyOrder", cpaid.id);
+  const ccRefunds = await refundsFor(cpaidRow.paymentRef);
+  check("customer cancels a paid order: cancelled, refunded in full, stock back", cc.ok && cc.data.status === "Cancelled" && ccRefunds.length === 1 && ccRefunds[0].amount === cpaidRow.totalMinor && (await stockNow()) === beforeC + 2, JSON.stringify({ e: cc.error, r: ccRefunds.length }));
+  const cunpaid = (await order(new Client(rnd()), { email: buyerEmail })).data;
+  const cu = await buyer.call("cancelMyOrder", cunpaid.id);
+  check("customer cancels an unpaid order: payment page closed, order cancelled", cu.ok && cu.data.status === "Cancelled" && (await sessionFor(cunpaid)).status === "expired");
+  const cpacked = (await order(new Client(rnd()), { email: buyerEmail })).data; await pay(cpacked);
+  await admin.call("setOrderStatus", cpacked.id, "Packed");
+  check("a packed order can't be cancelled by the customer", /being packed|on its way/.test((await buyer.call("cancelMyOrder", cpacked.id)).error ?? ""));
+
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
   await sql`delete from orders where email like 'smoke+%@example.com'`;
   await sql`delete from users where email like 'smoke+%@example.com'`;

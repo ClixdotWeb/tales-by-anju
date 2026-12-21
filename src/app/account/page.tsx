@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { useShop, useHydrated, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
+import { cancelMyOrder } from "@/lib/actions";
+import { CUSTOMER_CANCELLABLE } from "@/lib/shop";
 import type { Address, Order, OrderStatus } from "@/lib/types";
 import { EmptyState, PageHero } from "@/components/ui";
 import { Check, Pin, Trash } from "@/components/Icons";
@@ -30,6 +32,25 @@ function Tracker({ status }: { status: OrderStatus }) {
       ))}
     </ol>
   );
+}
+
+/** Until an order is packed the customer can cancel it; a paid order is refunded in full. */
+function CancelBox({ o }: { o: Order }) {
+  const loadPrivate = useData((s) => s.loadPrivate);
+  const toast = useUI((s) => s.toast);
+  const [busy, setBusy] = useState(false);
+  if (!(CUSTOMER_CANCELLABLE as readonly string[]).includes(o.status)) return null;
+  const paid = o.paymentStatus === "paid";
+  const go = async () => {
+    if (!confirm(paid ? `Cancel order ${o.id}? We'll refund ${formatPrice(o.total)} to your original payment method.` : `Cancel order ${o.id}?`)) return;
+    setBusy(true);
+    const r = await cancelMyOrder(o.id);
+    setBusy(false);
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    toast(paid ? "Order cancelled. Your refund is on its way." : "Order cancelled.");
+    void loadPrivate();
+  };
+  return <button onClick={go} disabled={busy} className="mt-3 mr-4 text-sm font-semibold text-[#7A2E2E] underline">{busy ? "Cancelling…" : "Cancel order"}</button>;
 }
 
 function ReturnBox({ o }: { o: Order }) {
@@ -71,6 +92,7 @@ function OrderCard({ o }: { o: Order }) {
       </div>
       <div className="mt-5"><Tracker status={o.status} /></div>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-4 text-sm font-semibold underline">{open ? "Hide details" : "View details"}</button>
+      <CancelBox o={o} />
       <ReturnBox o={o} />
       {open && (
         <div className="mt-3 grid gap-4 border-t border-ink/10 pt-3 text-sm sm:grid-cols-2">

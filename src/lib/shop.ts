@@ -208,6 +208,8 @@ export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
   Cancelled: ["Confirmed"],
 };
 export const canTransition = (from: string, to: string) => (ORDER_TRANSITIONS[from] ?? []).includes(to);
+/** Customers may cancel their own order until it is packed. */
+export const CUSTOMER_CANCELLABLE = ["Placed", "Confirmed"] as const;
 /** Payment states that let an order be packed, shipped or reinstated. */
 export const isPaidState = (p: string | undefined | null) => p === "paid" || p === "partially_refunded";
 /** Order statuses in the order a parcel goes through them (for trackers and reports). */

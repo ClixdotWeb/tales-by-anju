@@ -521,3 +521,11 @@ export function paymentIssueShopEmail(orderId: string, note: string): Email {
   });
   return { subject, html, text: `Payment issue on order ${orderId}\n\n${note}\n\nOpen in admin: ${url("/admin")}` };
 }
+
+/** To the shop when a customer cancels their own order. */
+export function customerCancelShopEmail(o: Order, refunded: boolean): Email {
+  const subject = `Order ${o.id} cancelled by the customer`;
+  const note = refunded ? `The customer cancelled order ${o.id} before it was packed. A full refund of ${inr(o.total, o.currency)} was sent to Stripe and the stock was put back.` : `The customer cancelled unpaid order ${o.id}. The stock was put back.`;
+  const html = layout({ subject, preview: note.slice(0, 90), signoff: false, sections: [heading("Order cancelled", subject), callout(esc(note)), `<div style="padding-top:8px;">${button(url("/admin"), "Open in admin")}</div>`] });
+  return { subject, html, text: `${subject}\n\n${note}\n\nOpen in admin: ${url("/admin")}` };
+}

@@ -40,3 +40,23 @@ export async function logOrderNote(orderId: string, status: string, note: string
   await db().insert(t.orderEvents).values({ orderId, fromStatus: status, toStatus: status, actorType: actor, actorEmail, actorUserId, note });
 }
 
+
+/**
+ * Cancels an order that is still in one of `from` (re-checked under a row lock), puts tracked stock back and logs who did
+ * it. Payment is not touched here: callers refund first. Returns the cancelled order row, or null if it had moved on.
+ */
+export async function cancelOrder(orderId: string, from: readonly string[], actor: { type: "customer" | "admin" | "system"; userId?: number | null; email?: string | null }, note: string) {
+  return db().transaction(async (tx) => {
+    const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, orderId)).for("update").limit(1);
+    if (!o || !from.includes(o.status)) return null;
+    for (const it of o.data.items) {
+      const [b] = await tx.select().from(t.books).where(eq(t.books.id, it.id)).for("update").limit(1);
+      if (!b || b.data.status === "preorder" || b.data.format === "eBook") continue;
+      const stock = b.data.stock + it.qty;
+      await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock) }, updatedAt: new Date() }).where(eq(t.books.id, it.id));
+    }
+    const [next] = await tx.update(t.orders).set({ status: "Cancelled", data: { ...o.data, status: "Cancelled", cancelReason: note } }).where(eq(t.orders.id, o.id)).returning();
+    await tx.insert(t.orderEvents).values({ orderId: o.id, fromStatus: o.status, toStatus: "Cancelled", actorType: actor.type, actorUserId: actor.userId ?? null, actorEmail: actor.email ?? null, note });
+    return next;
+  });
+}
