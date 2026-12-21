@@ -10,7 +10,7 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
-import { SHIP_SCOPES, countsAsRevenue, normalizeCoupon, type ShipScope } from "@/lib/shop";
+import { ORDER_FLOW, SHIP_SCOPES, countsAsRevenue, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatPrice } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -489,7 +489,7 @@ export function ReportsSection() {
   const live = orders.filter(countsAsRevenue);
   const revenue = live.reduce((s, o) => s + o.total, 0);
   const units = live.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
-  const byStatus = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"].map((st) => [st, orders.filter((o) => o.status === st).length] as [string, number]);
+  const byStatus = [...ORDER_FLOW, "Cancelled"].map((st) => [st, orders.filter((o) => o.status === st).length] as [string, number]);
   const byCat = new Map<string, number>(); const byBook = new Map<string, number>();
   for (const o of live) for (const i of o.items) {
     const b = catalog.find((x) => x.id === i.id);

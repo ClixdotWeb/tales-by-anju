@@ -24,7 +24,7 @@ import {
 
 const STOCK_OPTIONS = [{ value: "in_stock", label: "In stock" }, { value: "preorder", label: "Pre-order" }, { value: "out_of_stock", label: "Out of stock" }];
 /** The current status plus the moves allowed from it (see ORDER_TRANSITIONS). */
-const statusOptions = (s: OrderStatus) => [s, ...ORDER_TRANSITIONS[s]].map((v) => ({ value: v, label: v === "Placed" && s === "Cancelled" ? "Reinstate (Placed)" : v }));
+const statusOptions = (s: OrderStatus) => [s, ...ORDER_TRANSITIONS[s]].map((v) => ({ value: v, label: v === "Confirmed" && s === "Cancelled" ? "Reinstate (Confirmed)" : s === "Placed" && v === "Placed" ? "Awaiting payment" : v }));
 type HistoryRow = { from: string | null; to: string; by: string; note: string | null; at: string };
 
 function OrderHistory({ id }: { id: string }) {
@@ -118,7 +118,10 @@ function OrdersTab() {
               <td className="p-3">{o.address.name}<br /><span className="text-xs text-muted">{o.email}</span></td>
               <td className="p-3">{o.items.reduce((s, i) => s + i.qty, 0)}</td>
               <td className="p-3 font-semibold">{formatPrice(o.total)}</td>
-              <td className="p-3 text-xs">{o.paymentMethod}</td>
+              <td className="p-3 text-xs">
+                {o.paymentStatus === "paid" ? "Paid" : o.paymentStatus === "pending" ? "Awaiting payment" : (o.paymentStatus ?? "").replace("_", " ")}
+                {o.paymentFlag && <span className="mt-1 block max-w-[16rem] font-semibold text-[#7A2E2E]">⚠ {o.paymentFlag}</span>}
+              </td>
               <td className="p-3">
                 <Select
                   variant="compact"
@@ -257,7 +260,8 @@ function Notifications({ go }: { go: (t: Tab) => void }) {
   const catalog = useCatalog();
   const low = catalog.filter((b) => b.status === "in_stock" && b.stock <= 10 && b.format !== "eBook");
   const items = [
-    { n: orders.filter((o) => o.status === "Placed").length, text: "new orders to pack", tab: "orders" as Tab },
+    { n: orders.filter((o) => o.status === "Confirmed").length, text: "paid orders to pack", tab: "orders" as Tab },
+    { n: orders.filter((o) => !!o.paymentFlag).length, text: "orders with a payment issue", tab: "orders" as Tab },
     { n: prebooks.filter((p) => p.status === "New").length, text: "new pre-book requests", tab: "prebooks" as Tab },
     { n: low.length, text: "books low on stock (10 or fewer)", tab: "products" as Tab },
     { n: returns.filter((r) => r.status === "Requested").length, text: "return requests", tab: "returns" as Tab },
@@ -347,7 +351,7 @@ export default function AdminPage() {
     );
 
   const current = TABS.find((t) => t.key === tab)!;
-  const badges: Partial<Record<Tab, number>> = { prebooks: newPreBooks, enquiries: newEnquiries, returns: openReturns, reviews: pendingReviews, orders: orders.filter((o) => o.status === "Placed").length };
+  const badges: Partial<Record<Tab, number>> = { prebooks: newPreBooks, enquiries: newEnquiries, returns: openReturns, reviews: pendingReviews, orders: orders.filter((o) => o.status === "Confirmed" || !!o.paymentFlag).length };
   const signOut = async () => { await logout(); router.push("/login"); router.refresh(); };
   const go = (t: Tab) => setTab(t);
   const { cur } = ranges(period);

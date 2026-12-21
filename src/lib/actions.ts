@@ -30,7 +30,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -769,9 +769,9 @@ export async function setContent(c: SiteContent) {
 }
 
 /* ================= Admin: orders, returns, enquiries, reviews ================= */
-const ORDER_STATUSES: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"];
+const ORDER_STATUSES: OrderStatus[] = ["Placed", "Confirmed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"];
 function orderStatusEmail(o: Order, status: OrderStatus) {
-  if (status !== "Shipped" && status !== "Delivered" && status !== "Cancelled") return null;
+  if (status !== "Confirmed" && status !== "Shipped" && status !== "Out for delivery" && status !== "Delivered" && status !== "Cancelled") return null;
   return { to: o.email, ...orderEmail(status, { ...o, status }) };
 }
 
@@ -783,11 +783,24 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
   return act<Order>(async () => {
     const me = await requireAdmin();
     if (!ORDER_STATUSES.includes(status)) throw new UserError("Unknown status.");
+    // Cancelling an unpaid order: close its Stripe payment page first, so the customer can't pay for a cancelled order.
+    if (status === "Cancelled") {
+      const [cur] = await db().select({ status: t.orders.status, sid: t.orders.stripeSessionId }).from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
+      if (cur?.status === "Placed" && cur.sid) {
+        const s = await stripe().checkout.sessions.retrieve(cur.sid).catch(() => null);
+        if (s?.status === "complete") throw new UserError("This order has just been paid. Refresh the page; it will show as Confirmed.");
+        if (s?.status === "open") await stripe().checkout.sessions.expire(cur.sid).catch(() => {});
+      }
+    }
     const { prev, next } = await db().transaction(async (tx) => {
       const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, String(id))).for("update").limit(1);
       if (!o) throw new UserError("That order no longer exists.");
       if (o.status === status) return { prev: o, next: o };
+      if (o.status === "Placed" && status !== "Cancelled")
+        throw new UserError("This order hasn't been paid yet. It is confirmed automatically when Stripe reports the payment.");
       if (!canTransition(o.status, status)) throw new UserError(`An order can't go from ${o.status} to ${status}.`);
+      if (status !== "Cancelled" && !isPaidState(o.paymentStatus))
+        throw new UserError("This order isn't paid, so it can't be packed, shipped or reinstated.");
       if (o.status === "Cancelled" && (o.paymentStatus === "refunded" || o.paymentStatus === "partially_refunded"))
         throw new UserError("This order was refunded, so it can't be reinstated. Ask the customer to order again.");
 
@@ -805,7 +818,9 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
       }
       // delivered_at starts the return window, so it is stamped the moment the order becomes Delivered.
       const deliveredAt = status === "Delivered" ? new Date() : o.deliveredAt;
-      const [next] = await tx.update(t.orders).set({ status, data: { ...o.data, status }, deliveredAt }).where(eq(t.orders.id, o.id)).returning();
+      // Reinstating a paid-after-cancellation order clears its flag.
+      const paymentFlag = o.status === "Cancelled" ? null : o.paymentFlag;
+      const [next] = await tx.update(t.orders).set({ status, data: { ...o.data, status }, deliveredAt, paymentFlag }).where(eq(t.orders.id, o.id)).returning();
       await tx.insert(t.orderEvents).values({ orderId: o.id, fromStatus: o.status, toStatus: status, actorType: "admin", actorUserId: me.id, actorEmail: me.email });
       return { prev: o, next };
     });

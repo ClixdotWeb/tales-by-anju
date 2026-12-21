@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -90,10 +90,14 @@ test("what the shopper is told about a coupon leaves out its limits", () => {
 });
 
 test("order status can only move along the allowed path", () => {
-  for (const [from, to] of [["Placed", "Packed"], ["Packed", "Shipped"], ["Shipped", "Delivered"], ["Placed", "Cancelled"], ["Packed", "Cancelled"], ["Cancelled", "Placed"]])
+  for (const [from, to] of [["Confirmed", "Packed"], ["Packed", "Shipped"], ["Shipped", "Out for delivery"], ["Out for delivery", "Delivered"], ["Shipped", "Delivered"], ["Placed", "Cancelled"], ["Confirmed", "Cancelled"], ["Packed", "Cancelled"], ["Cancelled", "Confirmed"]])
     assert.equal(canTransition(from, to), true, `${from} → ${to}`);
-  for (const [from, to] of [["Placed", "Shipped"], ["Placed", "Delivered"], ["Shipped", "Cancelled"], ["Delivered", "Cancelled"], ["Delivered", "Placed"], ["Shipped", "Packed"], ["Cancelled", "Delivered"], ["Placed", "Placed"], ["Nope", "Placed"]])
+  for (const [from, to] of [["Placed", "Confirmed"], ["Placed", "Packed"], ["Placed", "Delivered"], ["Shipped", "Cancelled"], ["Out for delivery", "Cancelled"], ["Delivered", "Cancelled"], ["Cancelled", "Placed"], ["Shipped", "Packed"], ["Placed", "Placed"], ["Nope", "Placed"]])
     assert.equal(canTransition(from, to), false, `${from} → ${to}`);
+  assert.equal(isPaidState("paid"), true);
+  assert.equal(isPaidState("partially_refunded"), true);
+  assert.equal(isPaidState("pending"), false);
+  assert.equal(isPaidState("refunded"), false);
 });
 
 test("order amounts are integer minor units computed from catalogue prices", () => {

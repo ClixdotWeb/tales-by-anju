@@ -61,7 +61,7 @@ export interface Address {
 }
 
 /** "Placed" = waiting for payment; "Confirmed" = paid (set only by the Stripe webhook). */
-export type OrderStatus = "Placed" | "Confirmed" | "Packed" | "Shipped" | "Delivered" | "Cancelled";
+export type OrderStatus = "Placed" | "Confirmed" | "Packed" | "Shipped" | "Out for delivery" | "Delivered" | "Cancelled";
 export const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded", "partially_refunded"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 

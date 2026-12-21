@@ -192,18 +192,26 @@ export function deliveryEstimate(input: string) {
 }
 
 /**
- * Order status moves the admin may make. Forward only (Placed → Packed → Shipped → Delivered), cancel before shipping,
- * and Cancelled → Placed to reinstate a mistaken cancellation (only when the stock is still there).
+ * Order status moves the admin may make.
+ *   Placed (awaiting payment) → Confirmed happens ONLY through Stripe's webhook, never by hand.
+ *   Confirmed → Packed → Shipped → (Out for delivery) → Delivered; Placed/Confirmed/Packed → Cancelled.
+ *   Cancelled → Confirmed reinstates a cancelled order that has been paid (e.g. paid after its payment window), if the
+ *   stock is still there.
  */
 export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
-  Placed: ["Packed", "Cancelled"],
+  Placed: ["Cancelled"],
   Confirmed: ["Packed", "Cancelled"],
   Packed: ["Shipped", "Cancelled"],
-  Shipped: ["Delivered"],
+  Shipped: ["Out for delivery", "Delivered"],
+  "Out for delivery": ["Delivered"],
   Delivered: [],
-  Cancelled: ["Placed"],
+  Cancelled: ["Confirmed"],
 };
 export const canTransition = (from: string, to: string) => (ORDER_TRANSITIONS[from] ?? []).includes(to);
+/** Payment states that let an order be packed, shipped or reinstated. */
+export const isPaidState = (p: string | undefined | null) => p === "paid" || p === "partially_refunded";
+/** Order statuses in the order a parcel goes through them (for trackers and reports). */
+export const ORDER_FLOW = ["Placed", "Confirmed", "Packed", "Shipped", "Out for delivery", "Delivered"] as const;
 
 /** Revenue and sales figures count only orders whose payment a gateway has confirmed (never "pending" ones). */
 export function countsAsRevenue(o: { status: string; paymentStatus?: string }) {

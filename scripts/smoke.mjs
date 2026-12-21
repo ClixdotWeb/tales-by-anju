@@ -178,11 +178,13 @@ check("order amounts are stored as integer minor units with the shop currency", 
 const homeCur = await (await fetch(BASE + "/")).text();
 check("no currency switcher or indicative conversions on the site", !/aria-label="Currency"|amounts are estimates/.test(homeCur));
 check("new orders start with payment status 'pending'", good.data?.paymentStatus === "pending" && good.data?.currency === "INR", JSON.stringify(good.data?.paymentStatus));
+check("an unpaid order can't be packed", /hasn't been paid/.test((await admin.call("setOrderStatus", good.data.id, "Packed")).error ?? ""));
+await pay(good.data);
 for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", good.data.id, st);
 const delivered = await admin.call("getOrder", good.data.id);
 check("delivered_at is stamped when the order becomes Delivered", delivered.ok && delivered.data.status === "Delivered" && !!delivered.data.deliveredAt && Date.now() - Date.parse(delivered.data.deliveredAt) < 120_000, JSON.stringify(delivered.data?.deliveredAt));
 const adminState = await admin.call("loadAdmin");
-check("unpaid orders are in the admin list but marked pending", adminState.ok && adminState.data.orders.some((o) => o.id === good.data.id && o.paymentStatus === "pending"));
+check("unpaid orders are in the admin list but marked pending", adminState.ok && adminState.data.orders.some((o) => o.id === claimed.data.id && o.paymentStatus === "pending"));
 check("the browser can't claim a payment: order waits for payment", claimed.ok && claimed.data.paymentMethod === "Awaiting payment", JSON.stringify(claimed.data?.paymentMethod));
 await admin.call("patchBook", bookId, { stock: 3 });
 
@@ -254,23 +256,31 @@ const couponAdmin = await admin.call("loadAdmin");
 check("admin sees how often each code was used", couponAdmin.ok && couponAdmin.data.couponUses[codes.user] === 2 && couponAdmin.data.couponUses[codes.once] === 1, JSON.stringify(couponAdmin.data?.couponUses));
 for (const c of Object.values(codes)) await admin.call("deleteCoupon", c);
 
-// --- order status: allowed moves only, safe reinstating, every change logged
+// --- order status: paid orders only move forward, safe reinstating, every change logged
 await admin.call("patchBook", bookId, { stock: 5 });
 const so = await order(new Client(rnd()), { items: [{ id: bookId, qty: 2 }] });
 check("guests can't change order status", !(await new Client(rnd()).call("setOrderStatus", so.data.id, "Cancelled")).ok);
-check("skipping steps is refused (Placed → Delivered)", /can't go from Placed to Delivered/.test((await admin.call("setOrderStatus", so.data.id, "Delivered")).error ?? ""));
-check("cancelling puts the stock back", (await admin.call("setOrderStatus", so.data.id, "Cancelled")).ok && (await stockNow()) === 5, String(await stockNow()));
+check("admin can't confirm an order by hand (only Stripe can)", !(await admin.call("setOrderStatus", so.data.id, "Confirmed")).ok);
+check("skipping steps is refused (Placed → Delivered)", !(await admin.call("setOrderStatus", so.data.id, "Delivered")).ok);
+await webhook("checkout.session.expired", { ...(await sessionFor(so.data)), status: "expired" });
+check("expired payment: cancelled and stock back", (await admin.call("getOrder", so.data.id)).data.status === "Cancelled" && (await stockNow()) === 5);
+await pay(so.data);
+const lateOrder = (await admin.call("getOrder", so.data.id)).data;
+check("a payment after cancellation is recorded and flagged, the order stays cancelled", lateOrder.status === "Cancelled" && lateOrder.paymentStatus === "paid" && /after this order was cancelled/.test(lateOrder.paymentFlag ?? ""), JSON.stringify({ s: lateOrder.status, p: lateOrder.paymentStatus }));
 await admin.call("patchBook", bookId, { stock: 1 });
-const re1 = await admin.call("setOrderStatus", so.data.id, "Placed");
+const re1 = await admin.call("setOrderStatus", so.data.id, "Confirmed");
 check("reinstating fails when the stock is gone (no overselling)", !re1.ok && /Not enough stock/.test(re1.error ?? "") && (await stockNow()) === 1, `${re1.error} / stock ${await stockNow()}`);
 await admin.call("patchBook", bookId, { stock: 4 });
-check("…and works when there is enough, taking the stock again", (await admin.call("setOrderStatus", so.data.id, "Placed")).ok && (await stockNow()) === 2, String(await stockNow()));
-for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", so.data.id, st);
+check("…and works when there is enough, taking the stock again and clearing the flag", (await admin.call("setOrderStatus", so.data.id, "Confirmed")).ok && (await stockNow()) === 2 && !(await admin.call("getOrder", so.data.id)).data.paymentFlag, String(await stockNow()));
+for (const st of ["Packed", "Shipped", "Out for delivery", "Delivered"]) await admin.call("setOrderStatus", so.data.id, st);
+check("paid order goes Confirmed → Packed → Shipped → Out for delivery → Delivered", (await admin.call("getOrder", so.data.id)).data.status === "Delivered");
 check("a delivered order can't be cancelled", !(await admin.call("setOrderStatus", so.data.id, "Cancelled")).ok);
-check("a shipped order can't go back", !(await admin.call("setOrderStatus", (await order(new Client(rnd()))).data.id, "Shipped")).ok);
+const sh = (await order(new Client(rnd()))).data; await pay(sh);
+for (const st of ["Packed", "Shipped"]) await admin.call("setOrderStatus", sh.id, st);
+check("a shipped order can't be cancelled or go back", !(await admin.call("setOrderStatus", sh.id, "Cancelled")).ok && !(await admin.call("setOrderStatus", sh.id, "Packed")).ok);
 const hist = await admin.call("orderHistory", so.data.id);
-const histPath = hist.data?.map((h) => `${h.from ?? "∅"}>${h.to}`).join(" ");
-check("every change is logged with who made it", hist.ok && histPath === "∅>Placed Placed>Cancelled Cancelled>Placed Placed>Packed Packed>Shipped Shipped>Delivered" && hist.data.slice(1).every((h) => h.by === ADMIN_EMAIL.toLowerCase()), histPath);
+const adminMoves = hist.data?.filter((h) => h.by === ADMIN_EMAIL.toLowerCase() && h.from !== h.to).map((h) => `${h.from}>${h.to}`).join(" ");
+check("every change is logged with who made it", hist.ok && adminMoves === "Cancelled>Confirmed Confirmed>Packed Packed>Shipped Shipped>Out for delivery Out for delivery>Delivered" && hist.data[0].to === "Placed" && hist.data.some((h) => h.by === "system" && h.to === "Cancelled") && hist.data.some((h) => h.by === "system" && h.to === "Confirmed" || /after this order was cancelled/.test(h.note ?? "")), adminMoves);
 check("guests can't read order history", !(await new Client(rnd()).call("orderHistory", so.data.id)).ok);
 await admin.call("patchBook", bookId, { stock: 100 });
 
@@ -331,6 +341,7 @@ if (DATABASE_URL) {
   await sql`update users set email_verified_at = now() where email = ${buyerEmail}`;
   check("a signed-in customer without a delivered order can't review", /received this book/.test((await buyer.call("addReview", review)).error ?? ""));
   const bo = await order(new Client(rnd()), { email: buyerEmail });
+  await pay(bo.data);
   for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", bo.data.id, st);
   const rv = await buyer.call("addReview", review);
   check("a customer who received the book can review it; it starts pending and verified", rv.ok && rv.data.status === "pending" && rv.data.verified === true, JSON.stringify(rv));

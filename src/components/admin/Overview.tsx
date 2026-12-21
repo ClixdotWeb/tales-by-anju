@@ -158,9 +158,11 @@ function WeekCalendar({ orders }: { orders: Order[] }) {
 }
 
 const STATUS_PILL: Record<string, string> = {
-  Placed: "bg-page text-ink",
+  Placed: "bg-page text-muted",
+  Confirmed: "bg-[#E4F0E6] text-[#2F6B3A]",
   Packed: "bg-gold-light/60 text-ink",
   Shipped: "bg-gold text-ink",
+  "Out for delivery": "bg-gold text-ink",
   Delivered: "bg-ink text-cream",
   Cancelled: "bg-[#F6E3E3] text-[#7A2E2E]",
 };
