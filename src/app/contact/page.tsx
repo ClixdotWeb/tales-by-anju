@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageHero } from "@/components/ui";
 import ContactForm from "@/components/ContactForm";
-import { site, whatsappLink } from "@/lib/site";
+import { sellerDetails, site, whatsappLink } from "@/lib/site";
 import { Mail, Phone, Pin, WhatsApp } from "@/components/Icons";
 
 export const metadata: Metadata = { title: "Contact", description: "Get in touch with Tales by Anju by email, phone or WhatsApp, or visit our bookshop in Kochi." };
@@ -36,6 +36,16 @@ export default function ContactPage() {
             />
           </div>
           <p className="text-sm text-muted">Store hours: Monday to Saturday, 10am to 7pm IST.</p>
+          {sellerDetails().length > 0 && (
+            <section className="card p-5" aria-labelledby="seller-h">
+              <h2 id="seller-h" className="text-lg font-bold">Business details</h2>
+              <dl className="mt-3 space-y-2 text-sm">
+                {sellerDetails().map(([k, v]) => (
+                  <div key={k}><dt className="text-xs uppercase tracking-wider text-muted">{k}</dt><dd className="font-semibold [overflow-wrap:anywhere]">{v}</dd></div>
+                ))}
+              </dl>
+            </section>
+          )}
         </div>
         <ContactForm />
       </section>

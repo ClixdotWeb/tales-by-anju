@@ -167,7 +167,7 @@ const TABS: { key: Tab; label: string; hint: string; Icon: IconC }[] = [
   { key: "products", label: "Products", hint: "Edit prices, stock and details, or add a new book.", Icon: Box },
   { key: "categories", label: "Categories", hint: "Add, edit and remove the shelves your books sit on.", Icon: Tag },
   { key: "customers", label: "Customers", hint: "Everyone who has signed up or ordered.", Icon: Users },
-  { key: "payments", label: "Payments", hint: "How each order was paid, with totals by method.", Icon: Bank },
+  { key: "payments", label: "Payments", hint: "Payment status of every order. Revenue counts paid orders only.", Icon: Bank },
   { key: "returns", label: "Returns", hint: "Return requests from customers. Approve, reject or mark refunded.", Icon: Undo },
   { key: "reports", label: "Reports", hint: "Sales at a glance.", Icon: Chart },
   { key: "coupons", label: "Coupons", hint: "Discount codes customers can use at checkout.", Icon: Ticket },

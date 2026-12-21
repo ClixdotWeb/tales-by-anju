@@ -29,6 +29,14 @@ const CONTENT: Record<string, { h: string; p?: string[]; ul?: string[] }[]> = {
     { h: "Payments", p: ["Payments are handled by our payment partners (for example Razorpay or Stripe). We never see or store your full card details."] },
     { h: "Your rights", p: [`You can ask to see, correct or delete your data at any time by emailing ${site.email}.`] },
   ],
+  // TODO(legal review): template text. Confirm the cancellation window and refund timing with the owner and a lawyer.
+  cancellation: [
+    { h: "Before your order ships", p: ["You can cancel any order that hasn't been packed or shipped yet. Email us or message us on WhatsApp with your order number and we'll cancel it and confirm by email."] },
+    { h: "After your order ships", p: ["Once an order has shipped it can't be cancelled. You can return it instead under our Returns & Refunds policy."] },
+    { h: "Pre-orders", p: ["Pre-orders can be cancelled at any time before they ship, including when a release date moves."] },
+    { h: "Refunds for cancelled orders", p: ["If you've already paid, the full amount goes back to your original payment method within 5–7 business days of the cancellation."] },
+    { h: "Cancellations by us", p: ["We may cancel an order if a book is unavailable or was listed at the wrong price. We'll tell you straight away and refund anything you've paid."] },
+  ],
   terms: [
     { h: "Using this site", p: ["By placing an order you agree to these terms. Prices are shown in INR. Amounts in other currencies are estimates for your convenience."] },
     { h: "Orders", p: ["We may cancel an order if an item is unavailable or the price was listed incorrectly. If so, we refund you in full."] },
@@ -53,7 +61,7 @@ export default async function PolicyPage({ params }: Props) {
   return (
     <>
       <PageHero title={policy.title} eyebrow="Help & policies" crumbs={[{ label: policy.title }]}>
-        Last updated: 1 December 2026
+        {`Last updated: ${new Date(`${policy.updated}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`}
       </PageHero>
       <article className="container max-w-3xl py-12">
         <div className="prose-tba">

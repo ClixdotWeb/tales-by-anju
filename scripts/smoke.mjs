@@ -64,6 +64,14 @@ if (process.env.CHECKOUT_DISABLED_CHECK === "1") {
   process.exit(failed ? 1 : 0);
 }
 
+// --- legal pages
+const cancel = await fetch(BASE + "/policies/cancellation");
+const cancelHtml = await cancel.text();
+check("cancellation policy page exists and is linked in the footer", cancel.status === 200 && /Cancellation Policy/.test(cancelHtml) && /href="\/policies\/cancellation"/.test(cancelHtml));
+check("each policy shows its own last-updated date", /Last updated: 21 December 2026/.test(cancelHtml) && /Last updated: 1 December 2026/.test(await (await fetch(BASE + "/policies/shipping")).text()));
+const contactHtml = await (await fetch(BASE + "/contact")).text();
+check("empty seller details are hidden (no empty 'GSTIN:' or 'Grievance officer:' lines)", !/GSTIN:<|Grievance officer:<|>GSTIN<\/dt><dd[^>]*><\/dd>/.test(contactHtml + cancelHtml));
+
 // --- guests can't use admin actions
 const guest = new Client(rnd());
 for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]], ["saveCoupon", [{ code: "SMOKE1", label: "x", type: "pct", value: 10, active: true }]], ["setOrderStatus", ["TBA-X", "Cancelled"]], ["setContent", [{ announcements: ["x"], heroTitle: "x", heroSubtitle: "x" }]]])

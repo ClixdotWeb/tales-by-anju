@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { FooterCategoryLinks } from "./CategoryLists";
-import { nav, policies, site, whatsappLink } from "@/lib/site";
+import { nav, policies, sellerDetails, site, whatsappLink } from "@/lib/site";
 import { Logo } from "./Logo";
 import NewsletterForm from "./Newsletter";
 import { Facebook, Instagram, Mail, Phone, WhatsApp, Youtube } from "./Icons";
 
 export default function Footer() {
+  const seller = sellerDetails();
   const h = "mb-4 font-serif text-lg font-semibold text-cream";
   const a = "text-sm text-cream/70 transition hover:text-gold-light";
   return (
@@ -68,7 +69,14 @@ export default function Footer() {
       </div>
       <div className="border-t border-white/10">
         <div className="container flex flex-col items-center justify-between gap-4 pb-24 pt-6 md:flex-row md:pb-6 md:!pr-24">
-          <p className="text-xs text-cream/60">© {new Date().getFullYear()} Tales by Anju. All rights reserved.</p>
+          <div className="text-center text-xs text-cream/60 md:text-left">
+            <p>© {new Date().getFullYear()} {site.legalName || "Tales by Anju"}. All rights reserved.</p>
+            {seller.length > 0 && (
+              <dl className="mt-1 flex flex-wrap justify-center gap-x-4 gap-y-0.5 md:justify-start" aria-label="Seller details">
+                {seller.map(([k, v]) => <div key={k} className="flex gap-1"><dt>{k}:</dt><dd className="[overflow-wrap:anywhere]">{v}</dd></div>)}
+              </dl>
+            )}
+          </div>
         </div>
       </div>
     </footer>

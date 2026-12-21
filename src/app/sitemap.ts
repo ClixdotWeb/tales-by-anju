@@ -14,6 +14,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...staticRoutes,
     ...categories.map((c) => ({ url: `${site.url}/category/${c.slug}`, lastModified: now, priority: 0.6 })),
     ...books.map((b) => ({ url: `${site.url}/book/${b.slug}`, lastModified: now, priority: 0.8 })),
-    ...policies.map((p) => ({ url: `${site.url}/policies/${p.slug}`, lastModified: now, priority: 0.3 })),
+    ...policies.map((p) => ({ url: `${site.url}/policies/${p.slug}`, lastModified: new Date(`${p.updated}T00:00:00Z`), priority: 0.3 })),
   ];
 }
