@@ -22,6 +22,7 @@ export async function register() {
       if (!process.env.NEXT_PUBLIC_SITE_URL || /localhost|127\.0\.0\.1/.test(process.env.NEXT_PUBLIC_SITE_URL)) missing.push("NEXT_PUBLIC_SITE_URL (must be the real https address, and set at BUILD time)");
       if (!process.env.SHOP_EMAIL) missing.push("SHOP_EMAIL (new-order emails would go to the placeholder address)");
       if (!process.env.SMTP_HOST || !process.env.SMTP_PASS || !process.env.MAIL_FROM) missing.push("SMTP_HOST / SMTP_USER / SMTP_PASS / MAIL_FROM (customers get no emails)");
+      if (!process.env.CRON_SECRET || process.env.CRON_SECRET.length < 16) missing.push("CRON_SECRET (16+ characters): scheduled jobs (unpaid-order cleanup, review requests, cart reminders, low stock) refuse to run; see docs/SCHEDULED_JOBS.md");
       if (!process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME) missing.push("NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME (images fall back to local files)");
       const fromDomain = /@([^>\s"]+)/.exec(process.env.MAIL_FROM ?? "")?.[1]?.toLowerCase();
       if (fromDomain && /^(gmail|googlemail|yahoo|outlook|hotmail|live|icloud|proton|protonmail)\./.test(fromDomain))

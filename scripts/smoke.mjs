@@ -80,6 +80,10 @@ check("empty seller details are hidden (no empty 'GSTIN:' or 'Grievance officer:
 const faq = await fetch(BASE + "/faq"); const faqHtml = await faq.text();
 check("FAQ page: shipping by zone, returns window, payment methods, tracking; linked in the footer", faq.status === 200 && /Canada/.test(faqHtml) && /days of delivery/.test(faqHtml) && /Apple Pay/.test(faqHtml) && /tracking link/.test(faqHtml) && /href="\/faq"/.test(faqHtml) && /"@type":"FAQPage"/.test(faqHtml));
 
+for (const job of ["expire-orders", "review-requests", "abandoned-carts", "low-stock"]) {
+  check(`cron ${job}: refused without / with a wrong secret`, (await fetch(`${BASE}/api/cron/${job}`, { method: "POST" })).status === 401 && (await fetch(`${BASE}/api/cron/${job}`, { method: "POST", headers: { authorization: "Bearer wrong-secret-wrong-secret" } })).status === 401);
+}
+
 // --- guests can't use admin actions
 const guest = new Client(rnd());
 for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]], ["saveCoupon", [{ code: "SMOKE1", label: "x", type: "pct", value: 10, active: true }]], ["setOrderStatus", ["TBA-X", "Cancelled"]], ["setContent", [{ announcements: ["x"], heroTitle: "x", heroSubtitle: "x" }]]])

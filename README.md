@@ -76,6 +76,11 @@ src/lib/                    store.ts (Zustand + localStorage), books.ts (catalog
 - `CHECKOUT_ENABLED=false` keeps online checkout off. In production, `true` refuses to start without valid Stripe keys.
 - Testing, Stripe CLI and test cards: see `docs/STRIPE_TESTING.md`.
 
+## Scheduled jobs
+
+Unpaid-order cleanup, review requests, abandoned-cart reminders and the low-stock email run as `/api/cron/*`
+endpoints protected by `CRON_SECRET`. Set them up as Coolify scheduled tasks: see `docs/SCHEDULED_JOBS.md`.
+
 ## What still needs doing before launch
 
 See `AUDIT_REPORT.md` for the full list. The big ones: real payments (Razorpay with server-side signature check), real contact details in
