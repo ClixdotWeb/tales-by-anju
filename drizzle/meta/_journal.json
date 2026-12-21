@@ -43,6 +43,13 @@
       "when": 1797848649578,
       "tag": "0005_coupon_redemptions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797849057081,
+      "tag": "0006_order_events",
+      "breakpoints": true
     }
   ]
 }

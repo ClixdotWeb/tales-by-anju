@@ -211,8 +211,9 @@ const createDataStore = (init: InitialData) =>
         return true;
       },
       setOrderStatus: async (id, status) => {
-        if (!ok(await api.setOrderStatus(id, status))) return false;
-        set((s) => ({ orders: s.orders.map((o) => (o.id === id ? { ...o, status } : o)) }));
+        const r = await api.setOrderStatus(id, status);
+        if (!ok(r)) return false;
+        set((s) => ({ orders: s.orders.map((o) => (o.id === id ? r.data : o)) }));
         return true;
       },
       setReturnStatus: async (id, status) => {

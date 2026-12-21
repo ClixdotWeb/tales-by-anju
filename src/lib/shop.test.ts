@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  couponDiscount, couponProblem, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, couponDiscount, couponProblem, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -86,4 +86,11 @@ test("FREESHIP never waives international express", () => {
 });
 test("what the shopper is told about a coupon leaves out its limits", () => {
   assert.deepEqual(Object.keys(toPublicCoupon(normalizeCoupon({ ...pct, maxUsesTotal: 5 }))).sort(), ["appliesToShipping", "code", "label", "minOrder", "type", "value"]);
+});
+
+test("order status can only move along the allowed path", () => {
+  for (const [from, to] of [["Placed", "Packed"], ["Packed", "Shipped"], ["Shipped", "Delivered"], ["Placed", "Cancelled"], ["Packed", "Cancelled"], ["Cancelled", "Placed"]])
+    assert.equal(canTransition(from, to), true, `${from} → ${to}`);
+  for (const [from, to] of [["Placed", "Shipped"], ["Placed", "Delivered"], ["Shipped", "Cancelled"], ["Delivered", "Cancelled"], ["Delivered", "Placed"], ["Shipped", "Packed"], ["Cancelled", "Delivered"], ["Placed", "Placed"], ["Nope", "Placed"]])
+    assert.equal(canTransition(from, to), false, `${from} → ${to}`);
 });

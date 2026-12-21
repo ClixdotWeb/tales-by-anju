@@ -7,7 +7,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { revalidateTag } from "next/cache";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./server/db";
 import * as t from "./server/schema";
 import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
@@ -23,7 +23,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, couponDiscount, couponProblem, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, couponDiscount, couponProblem, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -280,7 +280,7 @@ export async function placeOrder(input: PlaceOrderInput) {
     };
     const [coupons, rates] = await Promise.all([loadCoupons(), getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING)]);
     const couponCode = input.coupon ? String(input.coupon).trim().toUpperCase().slice(0, 30) : null;
-    const me = couponCode ? await getCurrentUser() : null;
+    const me = await getCurrentUser();
 
     let order: Order;
     try {
@@ -331,6 +331,7 @@ export async function placeOrder(input: PlaceOrderInput) {
         coupon: coupon?.code,
       };
       await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o, paymentStatus: "pending", currency: o.currency });
+      await tx.insert(t.orderEvents).values({ orderId: o.id, fromStatus: null, toStatus: "Placed", actorType: "customer", actorUserId: me?.email === e ? me.id : null, actorEmail: e });
       if (coupon)
         await tx.insert(t.couponRedemptions).values({
           code: coupon.code, orderId: o.id, email: e, userId: me?.email === e ? me.id : null,
@@ -714,35 +715,56 @@ function orderStatusEmail(o: Order, status: OrderStatus) {
   return { to: o.email, ...orderEmail(status, { ...o, status }) };
 }
 
+/**
+ * Moves an order along ORDER_TRANSITIONS only, and logs who did it in order_events. Cancelling puts tracked stock back;
+ * reinstating a cancelled order takes it off again and fails (instead of overselling) when the stock is no longer there.
+ */
 export async function setOrderStatus(id: string, status: OrderStatus) {
-  return act(async () => {
-    await requireAdmin();
+  return act<Order>(async () => {
+    const me = await requireAdmin();
     if (!ORDER_STATUSES.includes(status)) throw new UserError("Unknown status.");
-    const prev = await db().transaction(async (tx) => {
-      const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, id)).for("update").limit(1);
+    const { prev, next } = await db().transaction(async (tx) => {
+      const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, String(id))).for("update").limit(1);
       if (!o) throw new UserError("That order no longer exists.");
-      // Cancelling puts the books back on the shelf; un-cancelling takes them off again.
-      const delta = status === "Cancelled" && o.status !== "Cancelled" ? 1 : o.status === "Cancelled" && status !== "Cancelled" ? -1 : 0;
+      if (o.status === status) return { prev: o, next: o };
+      if (!canTransition(o.status, status)) throw new UserError(`An order can't go from ${o.status} to ${status}.`);
+      if (o.status === "Cancelled" && (o.paymentStatus === "refunded" || o.paymentStatus === "partially_refunded"))
+        throw new UserError("This order was refunded, so it can't be reinstated. Ask the customer to order again.");
+
+      const delta = status === "Cancelled" ? 1 : o.status === "Cancelled" ? -1 : 0;
       if (delta) {
         for (const it of o.data.items) {
           const [b] = await tx.select().from(t.books).where(eq(t.books.id, it.id)).for("update").limit(1);
+          if (delta < 0 && (!b || b.deleted)) throw new UserError(`“${it.title}” is no longer in the shop, so this order can't be reinstated.`);
           if (!b || b.data.status === "preorder" || b.data.format === "eBook") continue;
-          const stock = Math.max(0, b.data.stock + delta * it.qty);
-          await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock) } }).where(eq(t.books.id, it.id));
+          if (delta < 0 && b.data.stock < it.qty)
+            throw new UserError(`Not enough stock to reinstate this order: only ${b.data.stock} of “${it.title}” left (needs ${it.qty}).`);
+          const stock = b.data.stock + delta * it.qty;
+          await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock) }, updatedAt: new Date() }).where(eq(t.books.id, it.id));
         }
       }
       // delivered_at starts the return window, so it is stamped the moment the order becomes Delivered.
-      const deliveredAt = status === "Delivered" && o.status !== "Delivered" ? new Date() : o.deliveredAt;
-      await tx.update(t.orders).set({ status, data: { ...o.data, status }, deliveredAt }).where(eq(t.orders.id, id));
-      return o;
+      const deliveredAt = status === "Delivered" ? new Date() : o.deliveredAt;
+      const [next] = await tx.update(t.orders).set({ status, data: { ...o.data, status }, deliveredAt }).where(eq(t.orders.id, o.id)).returning();
+      await tx.insert(t.orderEvents).values({ orderId: o.id, fromStatus: o.status, toStatus: status, actorType: "admin", actorUserId: me.id, actorEmail: me.email });
+      return { prev: o, next };
     });
     // Tell the customer when their order ships or arrives (only when the status actually changes).
     if (prev.status !== status) {
       const mail = orderStatusEmail(prev.data, status);
       if (mail) sendMailLater(mail);
+      refresh();
     }
-    refresh();
-    return null;
+    return toOrder(next);
+  });
+}
+
+/** An order's status history, oldest first (admin only). */
+export async function orderHistory(id: string) {
+  return act(async () => {
+    await requireAdmin();
+    const rows = await db().select().from(t.orderEvents).where(eq(t.orderEvents.orderId, String(id))).orderBy(asc(t.orderEvents.createdAt), asc(t.orderEvents.id));
+    return rows.map((r) => ({ from: r.fromStatus, to: r.toStatus, by: r.actorType === "admin" ? r.actorEmail ?? "admin" : r.actorType, note: r.note, at: r.createdAt.toISOString() }));
   });
 }
 

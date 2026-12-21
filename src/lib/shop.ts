@@ -151,6 +151,19 @@ export function deliveryEstimate(input: string) {
   return null;
 }
 
+/**
+ * Order status moves the admin may make. Forward only (Placed → Packed → Shipped → Delivered), cancel before shipping,
+ * and Cancelled → Placed to reinstate a mistaken cancellation (only when the stock is still there).
+ */
+export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
+  Placed: ["Packed", "Cancelled"],
+  Packed: ["Shipped", "Cancelled"],
+  Shipped: ["Delivered"],
+  Delivered: [],
+  Cancelled: ["Placed"],
+};
+export const canTransition = (from: string, to: string) => (ORDER_TRANSITIONS[from] ?? []).includes(to);
+
 /** Revenue and sales figures count only orders whose payment a gateway has confirmed (never "pending" ones). */
 export function countsAsRevenue(o: { status: string; paymentStatus?: string }) {
   return o.status !== "Cancelled" && (o.paymentStatus === "paid" || o.paymentStatus === "partially_refunded");

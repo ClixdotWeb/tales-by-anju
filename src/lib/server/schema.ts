@@ -161,3 +161,22 @@ export const couponRedemptions = pgTable(
   },
   (t) => [index("coupon_redemptions_code_email_idx").on(t.code, t.email)]
 );
+
+/** Every order status change: who made it, from what, to what, and when. */
+export const orderEvents = pgTable(
+  "order_events",
+  {
+    id: serial("id").primaryKey(),
+    orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "cascade" }),
+    /** null for the order being created. */
+    fromStatus: text("from_status"),
+    toStatus: text("to_status").notNull(),
+    actorType: text("actor_type").$type<"customer" | "admin" | "system">().notNull(),
+    actorUserId: integer("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Kept even if the account is deleted later. */
+    actorEmail: text("actor_email"),
+    note: text("note"),
+    createdAt: created(),
+  },
+  (t) => [index("order_events_order_idx").on(t.orderId, t.createdAt)]
+);

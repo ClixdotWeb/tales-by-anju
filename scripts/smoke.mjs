@@ -162,6 +162,26 @@ const couponAdmin = await admin.call("loadAdmin");
 check("admin sees how often each code was used", couponAdmin.ok && couponAdmin.data.couponUses[codes.user] === 2 && couponAdmin.data.couponUses[codes.once] === 1, JSON.stringify(couponAdmin.data?.couponUses));
 for (const c of Object.values(codes)) await admin.call("deleteCoupon", c);
 
+// --- order status: allowed moves only, safe reinstating, every change logged
+await admin.call("patchBook", bookId, { stock: 5 });
+const so = await order(new Client(rnd()), { items: [{ id: bookId, qty: 2 }] });
+check("guests can't change order status", !(await new Client(rnd()).call("setOrderStatus", so.data.id, "Cancelled")).ok);
+check("skipping steps is refused (Placed → Delivered)", /can't go from Placed to Delivered/.test((await admin.call("setOrderStatus", so.data.id, "Delivered")).error ?? ""));
+check("cancelling puts the stock back", (await admin.call("setOrderStatus", so.data.id, "Cancelled")).ok && (await stockNow()) === 5, String(await stockNow()));
+await admin.call("patchBook", bookId, { stock: 1 });
+const re1 = await admin.call("setOrderStatus", so.data.id, "Placed");
+check("reinstating fails when the stock is gone (no overselling)", !re1.ok && /Not enough stock/.test(re1.error ?? "") && (await stockNow()) === 1, `${re1.error} / stock ${await stockNow()}`);
+await admin.call("patchBook", bookId, { stock: 4 });
+check("…and works when there is enough, taking the stock again", (await admin.call("setOrderStatus", so.data.id, "Placed")).ok && (await stockNow()) === 2, String(await stockNow()));
+for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", so.data.id, st);
+check("a delivered order can't be cancelled", !(await admin.call("setOrderStatus", so.data.id, "Cancelled")).ok);
+check("a shipped order can't go back", !(await admin.call("setOrderStatus", (await order(new Client(rnd()))).data.id, "Shipped")).ok);
+const hist = await admin.call("orderHistory", so.data.id);
+const histPath = hist.data?.map((h) => `${h.from ?? "∅"}>${h.to}`).join(" ");
+check("every change is logged with who made it", hist.ok && histPath === "∅>Placed Placed>Cancelled Cancelled>Placed Placed>Packed Packed>Shipped Shipped>Delivered" && hist.data.slice(1).every((h) => h.by === ADMIN_EMAIL.toLowerCase()), histPath);
+check("guests can't read order history", !(await new Client(rnd()).call("orderHistory", so.data.id)).ok);
+await admin.call("patchBook", bookId, { stock: 100 });
+
 // --- social proof is real: no sample reviews, fake ratings or invented testimonials
 const bookPage = async () => (await fetch(`${BASE}/book/smoke-${run}`)).text();
 let bp = await bookPage();

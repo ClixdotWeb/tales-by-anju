@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
+import { orderHistory } from "@/lib/actions";
+import { ORDER_TRANSITIONS } from "@/lib/shop";
 import type { Book, OrderStatus, StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
 import Overview, { CalendarIcon, DAY, fmtDate, ranges, type Period } from "@/components/admin/Overview";
@@ -21,7 +23,30 @@ import {
 } from "@/components/admin/sections";
 
 const STOCK_OPTIONS = [{ value: "in_stock", label: "In stock" }, { value: "preorder", label: "Pre-order" }, { value: "out_of_stock", label: "Out of stock" }];
-const STATUSES: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"];
+/** The current status plus the moves allowed from it (see ORDER_TRANSITIONS). */
+const statusOptions = (s: OrderStatus) => [s, ...ORDER_TRANSITIONS[s]].map((v) => ({ value: v, label: v === "Placed" && s === "Cancelled" ? "Reinstate (Placed)" : v }));
+type HistoryRow = { from: string | null; to: string; by: string; note: string | null; at: string };
+
+function OrderHistory({ id }: { id: string }) {
+  const [rows, setRows] = useState<HistoryRow[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const toggle = async () => {
+    setOpen(!open);
+    if (!rows) { const r = await orderHistory(id); setRows(r.ok ? r.data : []); }
+  };
+  return (
+    <div className="mt-1">
+      <button type="button" onClick={toggle} className="text-xs font-semibold text-muted underline" aria-expanded={open}>{open ? "Hide history" : "History"}</button>
+      {open && (
+        <ol className="mt-1 space-y-0.5 text-xs text-muted">
+          {rows === null ? <li>Loading…</li> : rows.length === 0 ? <li>No history yet.</li> : rows.map((r, i) => (
+            <li key={i}>{new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}: {r.from ? `${r.from} → ` : ""}{r.to} <span className="opacity-80">by {r.by}</span>{r.note ? ` (${r.note})` : ""}</li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
 const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 function BooksTab({ onAdd }: { onAdd: () => void }) {
@@ -101,9 +126,10 @@ function OrdersTab() {
                   className="w-36"
                   buttonClassName={clsx("!rounded-full font-semibold", o.status === "Cancelled" ? "!border-[#B23A3A] text-[#7A2E2E]" : o.status === "Delivered" ? "!border-[#2F6B3A] text-[#2F6B3A]" : "!border-gold")}
                   value={o.status}
-                  options={STATUSES}
-                  onChange={(v) => setStatus(o.id, v as OrderStatus)}
+                  options={statusOptions(o.status)}
+                  onChange={(v) => { if (v !== o.status) void setStatus(o.id, v as OrderStatus); }}
                 />
+                <OrderHistory id={o.id} />
               </td>
             </tr>
           ))}
