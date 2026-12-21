@@ -143,3 +143,21 @@ export const prebookings = pgTable(
   },
   (t) => [index("prebookings_created_idx").on(t.createdAt)]
 );
+
+/** One row per order that used a coupon. Usage limits count rows whose order isn't cancelled. */
+export const couponRedemptions = pgTable(
+  "coupon_redemptions",
+  {
+    id: serial("id").primaryKey(),
+    code: text("code").notNull(),
+    orderId: text("order_id").notNull().unique().references(() => orders.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Money discount given (0 for free shipping). */
+    discount: integer("discount").notNull().default(0),
+    /** Shipping waived by a free-shipping coupon. */
+    shippingWaived: integer("shipping_waived").notNull().default(0),
+    createdAt: created(),
+  },
+  (t) => [index("coupon_redemptions_code_email_idx").on(t.code, t.email)]
+);

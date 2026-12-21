@@ -3,11 +3,72 @@
  * recompute prices with exactly the same logic the checkout shows).
  */
 
-export type Coupon = { code: string; label: string; type: "pct" | "flat" | "ship"; value: number; active: boolean };
+/**
+ * Which shipping a free-shipping coupon waives. Never international express: that costs the shop the most.
+ * "Domestic" is DOMESTIC_COUNTRY until the market decision is made.
+ */
+export const SHIP_SCOPES = ["domestic_standard", "domestic_all", "all_standard"] as const;
+export type ShipScope = (typeof SHIP_SCOPES)[number];
+export const DOMESTIC_COUNTRY = "India";
+
+export type Coupon = {
+  code: string;
+  label: string;
+  type: "pct" | "flat" | "ship";
+  value: number;
+  active: boolean;
+  /** Smallest cart subtotal (before discount) the code works on. 0 = any. */
+  minOrder: number;
+  /** ISO dates; null = no limit. */
+  startsAt: string | null;
+  expiresAt: string | null;
+  /** Uses across all customers / per customer email. null = unlimited. Cancelled orders don't count. */
+  maxUsesTotal: number | null;
+  maxUsesPerUser: number | null;
+  /** Free-shipping coupons only. */
+  appliesToShipping: ShipScope;
+};
+/** What a shopper learns about a code after the server has checked it (never the list of codes). */
+export type PublicCoupon = Pick<Coupon, "code" | "label" | "type" | "value" | "minOrder" | "appliesToShipping">;
+export const toPublicCoupon = (c: Coupon): PublicCoupon => ({ code: c.code, label: c.label, type: c.type, value: c.value, minOrder: c.minOrder, appliesToShipping: c.appliesToShipping });
+
+/** Fills in the rule fields for coupons saved before they existed (no limits, domestic standard shipping only). */
+export function normalizeCoupon(c: Partial<Coupon> & Pick<Coupon, "code">): Coupon {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v) : null);
+  return {
+    code: c.code, label: c.label ?? "", type: c.type ?? "pct", value: Number(c.value) || 0, active: !!c.active,
+    minOrder: Math.max(0, Math.round(Number(c.minOrder) || 0)),
+    startsAt: c.startsAt || null, expiresAt: c.expiresAt || null,
+    maxUsesTotal: n(c.maxUsesTotal), maxUsesPerUser: n(c.maxUsesPerUser),
+    appliesToShipping: SHIP_SCOPES.includes(c.appliesToShipping as ShipScope) ? (c.appliesToShipping as ShipScope) : "domestic_standard",
+  };
+}
+
+/** Why a coupon can't be used right now, or null when it can. Checked on the server only. */
+export function couponProblem(c: Coupon | null | undefined, ctx: { subtotal: number; now?: Date; usedTotal?: number; usedByUser?: number }): string | null {
+  const now = ctx.now ?? new Date();
+  if (!c || !c.active) return "That code isn't valid.";
+  if (c.startsAt && now < new Date(c.startsAt)) return "That code isn't active yet.";
+  if (c.expiresAt && now > new Date(c.expiresAt)) return "That code has expired.";
+  if (c.minOrder > 0 && ctx.subtotal < c.minOrder) return `That code needs an order of at least ₹${c.minOrder.toLocaleString("en-IN")}.`;
+  if (c.maxUsesTotal !== null && (ctx.usedTotal ?? 0) >= c.maxUsesTotal) return "That code has been used up.";
+  if (c.maxUsesPerUser !== null && (ctx.usedByUser ?? 0) >= c.maxUsesPerUser) return "You've already used that code.";
+  return null;
+}
+
+/** Shipping price after a free-shipping coupon, for the chosen country and method. */
+export function shippingAfterCoupon(c: Pick<Coupon, "type" | "appliesToShipping"> | null | undefined, country: string, methodId: string, price: number) {
+  if (!c || c.type !== "ship") return price;
+  const domestic = country === DOMESTIC_COUNTRY, standard = methodId === "std";
+  const waived = c.appliesToShipping === "domestic_standard" ? domestic && standard : c.appliesToShipping === "domestic_all" ? domestic : standard;
+  return waived ? 0 : price;
+}
+
+/** Demo coupons: only seeded into development databases (or production with SEED_DEMO=true). */
 export const DEFAULT_COUPONS: Coupon[] = [
-  { code: "TALES10", label: "10% off your order", type: "pct", value: 10, active: true },
-  { code: "WELCOME50", label: "₹50 off", type: "flat", value: 50, active: true },
-  { code: "FREESHIP", label: "Free shipping", type: "ship", value: 0, active: true },
+  normalizeCoupon({ code: "TALES10", label: "10% off your order", type: "pct", value: 10, active: true }),
+  normalizeCoupon({ code: "WELCOME50", label: "₹50 off your first order", type: "flat", value: 50, active: true, maxUsesPerUser: 1 }),
+  normalizeCoupon({ code: "FREESHIP", label: "Free standard shipping in India", type: "ship", value: 0, active: true, appliesToShipping: "domestic_standard" }),
 ];
 
 export type ShippingRates = { freeThreshold: number; inStd: number; inExp: number; ukStd: number; ukExp: number; intlStd: number; intlExp: number };
@@ -72,8 +133,8 @@ export function shippingMethods(country: string, subtotal: number, r: ShippingRa
 }
 
 /** Discount in ₹ for a coupon on a subtotal. Free-shipping coupons give 0 here and waive shipping instead. */
-export function couponDiscount(c: Coupon | null | undefined, subtotal: number) {
-  if (!c || !c.active) return 0;
+export function couponDiscount(c: Pick<Coupon, "type" | "value"> & { active?: boolean; minOrder?: number } | null | undefined, subtotal: number) {
+  if (!c || c.active === false || subtotal < (c.minOrder ?? 0)) return 0;
   if (c.type === "pct") return Math.round((subtotal * c.value) / 100);
   if (c.type === "flat") return Math.min(c.value, subtotal);
   return 0;

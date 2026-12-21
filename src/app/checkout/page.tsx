@@ -5,6 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
+import { shippingAfterCoupon } from "@/lib/shop";
 import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { Breadcrumbs, EmptyState } from "@/components/ui";
@@ -22,7 +23,7 @@ type Form = {
 
 export default function CheckoutPage() {
   const hydrated = useHydrated((s) => s.hydrated);
-  const { lines, subtotal, discount, freeShip } = useCartLines();
+  const { lines, subtotal, discount, coupon } = useCartLines();
   const user = useData((s) => s.user);
   const shippingRates = useData((s) => s.shipping);
   const addresses = useShop((s) => s.addresses);
@@ -30,7 +31,6 @@ export default function CheckoutPage() {
   const placeOrder = useData((s) => s.placeOrder);
   const clearCart = useShop((s) => s.clearCart);
   const note = useShop((s) => s.orderNote);
-  const coupon = useShop((s) => s.coupon);
   const currency = useShop((s) => s.currency);
   const toast = useUI((s) => s.toast);
   const price = usePrice();
@@ -51,7 +51,7 @@ export default function CheckoutPage() {
   const methods = useMemo(() => shippingMethods(f.country, subtotal - discount, shippingRates), [shippingRates, f.country, subtotal, discount]);
   const method = methods.find((m) => m.id === ship) ?? methods[0];
   const allDigital = lines.length > 0 && lines.every((l) => l.book.format === "eBook");
-  const shipping = allDigital || freeShip ? 0 : method.price;
+  const shipping = allDigital ? 0 : shippingAfterCoupon(coupon, f.country, method.id, method.price);
   const total = Math.max(0, subtotal - discount + shipping);
 
 
@@ -88,7 +88,7 @@ export default function CheckoutPage() {
     const res = await placeOrder({
       email: f.email,
       items: lines.map((l) => ({ id: l.book.id, qty: l.qty })),
-      coupon,
+      coupon: coupon?.code ?? null,
       country: f.country,
       shipMethod: method.id,
       address,

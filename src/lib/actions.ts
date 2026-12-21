@@ -13,7 +13,7 @@ import * as t from "./server/schema";
 import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
 import { AWAITING_PAYMENT, checkoutEnabled, randomId } from "./payment";
 import { hashPassword, verifyPassword } from "./server/password";
-import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, orderCols, toOrder, type AdminState } from "./server/data";
+import { STORE_TAG, couponUses, getSetting, loadAdminState, loadCoupons, loadCustomerState, orderCols, toOrder, type AdminState } from "./server/data";
 import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
 import {
@@ -23,7 +23,8 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, couponDiscount, shippingMethods, stockStatus,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, couponDiscount, couponProblem, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
 
@@ -220,6 +221,23 @@ export async function getOrder(id: string) {
 }
 
 /* ================= Checkout ================= */
+/**
+ * Checks one code for the cart page. The list of codes never leaves the server, and this is rate-limited so codes
+ * can't be guessed. Usage limits per customer are checked again with the real email when the order is placed.
+ */
+export async function checkCoupon(input: { code: string; subtotal: number; email?: string }) {
+  return act<PublicCoupon>(async () => {
+    await rateLimit("coupon", 20, 15 * 60_000);
+    const code = str(input.code, "Code", { min: 1, max: 30 }).toUpperCase();
+    const subtotal = int(input.subtotal, "Subtotal", 0, 100_000_000);
+    const who = input.email ? email(input.email) : (await getCurrentUser())?.email ?? null;
+    const c = (await loadCoupons()).find((x) => x.code === code);
+    const problem = couponProblem(c, { subtotal, ...(c ? await couponUses(c.code, who) : {}) });
+    if (problem || !c) throw new UserError(problem ?? "That code isn't valid.");
+    return toPublicCoupon(c);
+  });
+}
+
 export type PlaceOrderInput = {
   email: string;
   items: { id: string; qty: number }[];
@@ -260,10 +278,9 @@ export async function placeOrder(input: PlaceOrderInput) {
       city: str(a.city, "City", { max: 100 }), state: str(a.state, "State", { max: 100 }),
       postcode: str(a.postcode, "Postcode", { max: 20 }), country: str(a.country, "Country", { min: 2, max: 60 }),
     };
-    const [coupons, rates] = await Promise.all([
-      getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
-      getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
-    ]);
+    const [coupons, rates] = await Promise.all([loadCoupons(), getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING)]);
+    const couponCode = input.coupon ? String(input.coupon).trim().toUpperCase().slice(0, 30) : null;
+    const me = couponCode ? await getCurrentUser() : null;
 
     let order: Order;
     try {
@@ -281,12 +298,19 @@ export async function placeOrder(input: PlaceOrderInput) {
       if (lines.some((l) => l.book.format !== "eBook") && address.line1.length < 4) throw new UserError("Please enter your street address.");
 
       const subtotal = lines.reduce((s, l) => s + l.book.price * l.qty, 0);
-      const coupon = input.coupon ? coupons.find((c) => c.code === String(input.coupon).toUpperCase() && c.active) : undefined;
+      // A code the customer typed must still be valid now, or the order stops with the reason (never a silent price change).
+      const coupon = couponCode ? coupons.find((c) => c.code === couponCode) : undefined;
+      if (couponCode) {
+        // One order at a time per code, so two customers can't both take the last use.
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"coupon:" + couponCode}))`);
+        const problem = couponProblem(coupon, { subtotal, ...(coupon ? await couponUses(coupon.code, e, tx) : {}) });
+        if (problem) throw new UserError(`${problem} Please remove the coupon and try again.`);
+      }
       const discount = couponDiscount(coupon, subtotal);
       const allDigital = lines.every((l) => l.book.format === "eBook");
       const methods = shippingMethods(address.country, subtotal - discount, rates);
       const method = methods.find((m) => m.id === input.shipMethod) ?? methods[0];
-      const shipping = allDigital || coupon?.type === "ship" ? 0 : method.price;
+      const shipping = allDigital ? 0 : shippingAfterCoupon(coupon, address.country, method.id, method.price);
 
       const o: Order = {
         id: newId("TBA-"),
@@ -304,8 +328,14 @@ export async function placeOrder(input: PlaceOrderInput) {
         paymentStatus: "pending",
         notes: str(input.notes, "Note", { max: 1000 }) || undefined,
         requestId,
+        coupon: coupon?.code,
       };
       await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o, paymentStatus: "pending", currency: o.currency });
+      if (coupon)
+        await tx.insert(t.couponRedemptions).values({
+          code: coupon.code, orderId: o.id, email: e, userId: me?.email === e ? me.id : null,
+          discount, shippingWaived: allDigital ? 0 : method.price - shipping,
+        });
       for (const l of lines) {
         const stock = l.tracked ? l.book.stock - l.qty : l.book.stock;
         const data: Book = { ...l.book, stock, status: l.tracked ? stockStatus(l.book, stock) : l.book.status };
@@ -594,6 +624,16 @@ async function putSetting(key: "coupons" | "shipping" | "content", value: unknow
   refresh();
 }
 
+/** A date from the admin form (YYYY-MM-DD or ISO) as ISO, or null when empty. */
+function couponDate(v: unknown, field: string, endOfDay = false) {
+  if (v === null || v === undefined || v === "") return null;
+  const s = String(v);
+  const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+05:30` : s);
+  if (Number.isNaN(d.getTime())) throw new UserError(`${field} isn't a valid date.`);
+  return d.toISOString();
+}
+const optionalLimit = (v: unknown, field: string) => (v === null || v === undefined || v === "" || Number(v) === 0 ? null : int(v, field, 1, 1_000_000));
+
 export async function saveCoupon(c: Coupon, originalCode?: string) {
   return act<Coupon[]>(async () => {
     await requireAdmin();
@@ -601,21 +641,46 @@ export async function saveCoupon(c: Coupon, originalCode?: string) {
     if (!/^[A-Z0-9]{3,20}$/.test(code)) throw new UserError("Use 3–20 letters or numbers, no spaces.");
     if (!["pct", "flat", "ship"].includes(c.type)) throw new UserError("Pick a coupon type.");
     const value = c.type === "ship" ? 0 : int(c.value, c.type === "pct" ? "Percentage" : "Amount", 1, c.type === "pct" ? 90 : 100_000);
-    const list = await getSetting<Coupon[]>("coupons", DEFAULT_COUPONS);
-    if (code !== originalCode && list.some((x) => x.code === code)) throw new UserError("That code already exists.");
-    const next = [...list.filter((x) => x.code !== (originalCode ?? code)), { code, label: str(c.label, "Label", { max: 120 }), type: c.type, value, active: !!c.active }]
-      .sort((a, b) => a.code.localeCompare(b.code));
-    await putSetting("coupons", next);
+    const startsAt = couponDate(c.startsAt, "Start date");
+    const expiresAt = couponDate(c.expiresAt, "End date", true);
+    if (startsAt && expiresAt && expiresAt <= startsAt) throw new UserError("The end date must be after the start date.");
+    if (c.appliesToShipping !== undefined && !SHIP_SCOPES.includes(c.appliesToShipping as ShipScope)) throw new UserError("Pick which shipping the coupon covers.");
+    const clean: Coupon = normalizeCoupon({
+      code, label: str(c.label, "Label", { max: 120 }), type: c.type, value, active: !!c.active,
+      minOrder: c.minOrder ? int(c.minOrder, "Minimum order", 0, 10_000_000) : 0,
+      startsAt, expiresAt,
+      maxUsesTotal: optionalLimit(c.maxUsesTotal, "Total uses"),
+      maxUsesPerUser: optionalLimit(c.maxUsesPerUser, "Uses per customer"),
+      appliesToShipping: c.appliesToShipping,
+    });
+    const next = await updateCoupons((list) => {
+      if (code !== originalCode && list.some((x) => x.code === code)) throw new UserError("That code already exists.");
+      return [...list.filter((x) => x.code !== (originalCode ?? code)), clean].sort((a, b) => a.code.localeCompare(b.code));
+    });
     return next;
   });
+}
+
+/**
+ * The coupon list is one settings row, so every change is read-modify-write. A lock makes two admin saves at the
+ * same moment take turns instead of the second silently dropping the first one's coupon.
+ */
+async function updateCoupons(change: (list: Coupon[]) => Coupon[]) {
+  const next = await db().transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('settings:coupons'))`);
+    const [row] = await tx.select({ value: t.settings.value }).from(t.settings).where(eq(t.settings.key, "coupons")).limit(1);
+    const next = change(((row?.value as Coupon[] | undefined) ?? []).map(normalizeCoupon));
+    await tx.insert(t.settings).values({ key: "coupons", value: next }).onConflictDoUpdate({ target: t.settings.key, set: { value: next } });
+    return next;
+  });
+  refresh();
+  return next;
 }
 
 export async function deleteCoupon(code: string) {
   return act<Coupon[]>(async () => {
     await requireAdmin();
-    const next = (await getSetting<Coupon[]>("coupons", DEFAULT_COUPONS)).filter((c) => c.code !== code);
-    await putSetting("coupons", next);
-    return next;
+    return updateCoupons((list) => list.filter((c) => c.code !== code));
   });
 }
 

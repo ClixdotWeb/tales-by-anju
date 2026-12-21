@@ -119,6 +119,49 @@ check("admin edit rejects price 0 and a javascript: cover", !(await admin.call("
 const faked = await admin.call("patchBook", bookId, { rating: 5, reviewCount: 999, sold: 5000 });
 check("admin can't type in a rating, review count or sales figure", faked.ok && faked.data.rating !== 5 && faked.data.reviewCount !== 999 && faked.data.sold !== 5000, JSON.stringify({ r: faked.data?.rating, n: faked.data?.reviewCount, s: faked.data?.sold }));
 
+// --- coupons: checked on the server only, with rules and usage limits
+await admin.call("patchBook", bookId, { price: 100, stock: 100 });
+const C = (suffix) => `SMK${suffix}${run.slice(-6).toUpperCase()}`.slice(0, 20);
+const mk = (c) => admin.call("saveCoupon", { label: "", value: 10, active: true, type: "pct", ...c });
+const codes = { open: C("O"), min: C("M"), once: C("T"), user: C("U"), ship: C("S"), old: C("X") };
+const made = await Promise.all([
+  mk({ code: codes.open }),
+  mk({ code: codes.min, minOrder: 500 }),
+  mk({ code: codes.once, maxUsesTotal: 1 }),
+  mk({ code: codes.user, maxUsesPerUser: 1 }),
+  mk({ code: codes.ship, type: "ship", value: 0 }),
+  mk({ code: codes.old, expiresAt: "2020-01-31" }),
+]);
+check("admin can create coupons with rules", made.every((r) => r.ok), made.map((r) => r.error).filter(Boolean).join("; "));
+const pageHtml = await (await fetch(BASE + "/cart")).text();
+check("coupon codes are not sent to the browser", !pageHtml.includes(codes.open) && !/"coupons":\[/.test(pageHtml));
+const chk = await new Client(rnd()).call("checkCoupon", { code: codes.open.toLowerCase(), subtotal: 100 });
+check("a valid code checks out and reveals no limits", chk.ok && chk.data.code === codes.open && !("maxUsesTotal" in chk.data), JSON.stringify(chk));
+check("an unknown code is refused", !(await new Client(rnd()).call("checkCoupon", { code: "NOPE" + run, subtotal: 100 })).ok);
+check("minimum order is enforced when checking", /at least/.test((await new Client(rnd()).call("checkCoupon", { code: codes.min, subtotal: 100 })).error ?? ""));
+check("…and when ordering", !(await order(new Client(rnd()), { coupon: codes.min })).ok);
+check("an expired code is refused", /expired/.test((await order(new Client(rnd()), { coupon: codes.old })).error ?? ""));
+const withOpen = await order(new Client(rnd()), { coupon: codes.open });
+check("10% coupon applied by the server", withOpen.ok && withOpen.data.discount === 10 && withOpen.data.total === 100 - 10 + 49 && withOpen.data.coupon === codes.open, JSON.stringify(withOpen.data ?? withOpen.error));
+const once1 = await order(new Client(rnd()), { coupon: codes.once, email: `smoke+c1${run}@example.com` });
+const once2 = await order(new Client(rnd()), { coupon: codes.once, email: `smoke+c2${run}@example.com` });
+check("total usage limit: the second use is refused", once1.ok && !once2.ok && /used up/.test(once2.error ?? ""), `${once1.error} / ${once2.error}`);
+await admin.call("setOrderStatus", once1.data.id, "Cancelled");
+check("…and a cancelled order gives its use back", (await order(new Client(rnd()), { coupon: codes.once, email: `smoke+c3${run}@example.com` })).ok);
+const u1 = await order(new Client(rnd()), { coupon: codes.user, email: `smoke+u${run}@example.com` });
+const u2 = await order(new Client(rnd()), { coupon: codes.user, email: `smoke+u${run}@example.com` });
+const u3 = await order(new Client(rnd()), { coupon: codes.user, email: `smoke+v${run}@example.com` });
+check("per-customer limit: same email refused, another email fine", u1.ok && !u2.ok && /already used/.test(u2.error ?? "") && u3.ok, `${u1.error} / ${u2.error} / ${u3.error}`);
+const ukAddr = { ...addr, city: "Newcastle", state: "Tyne and Wear", postcode: "NE1 1AA", country: "United Kingdom" };
+const shipIn = await order(new Client(rnd()), { coupon: codes.ship });
+const shipUkExp = await order(new Client(rnd()), { coupon: codes.ship, country: "United Kingdom", shipMethod: "exp", address: ukAddr });
+const shipUkStd = await order(new Client(rnd()), { coupon: codes.ship, country: "United Kingdom", shipMethod: "std", address: ukAddr });
+check("free-shipping coupon waives India standard shipping", shipIn.ok && shipIn.data.shipping === 0, JSON.stringify(shipIn.data?.shipping ?? shipIn.error));
+check("…but never international express (or, by default, international standard)", shipUkExp.ok && shipUkExp.data.shipping > 0 && shipUkStd.ok && shipUkStd.data.shipping > 0, `${shipUkExp.data?.shipping} / ${shipUkStd.data?.shipping}`);
+const couponAdmin = await admin.call("loadAdmin");
+check("admin sees how often each code was used", couponAdmin.ok && couponAdmin.data.couponUses[codes.user] === 2 && couponAdmin.data.couponUses[codes.once] === 1, JSON.stringify(couponAdmin.data?.couponUses));
+for (const c of Object.values(codes)) await admin.call("deleteCoupon", c);
+
 // --- social proof is real: no sample reviews, fake ratings or invented testimonials
 const bookPage = async () => (await fetch(`${BASE}/book/smoke-${run}`)).text();
 let bp = await bookPage();

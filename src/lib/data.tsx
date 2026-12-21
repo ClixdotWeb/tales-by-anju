@@ -24,8 +24,9 @@ export interface DataState extends InitialData {
   enquiries: Enquiry[];
   prebookings: PreBooking[];
   customers: Customer[];
-  /** Admin: all coupons including switched-off ones (`coupons` only has active ones). */
+  /** Admin only: every coupon with its rules, and how often each code has been used (cancelled orders excluded). */
   adminCoupons: Coupon[];
+  couponUses: Record<string, number>;
   /** Admin: every review, including pending and rejected ones (`reviews` only has approved ones). */
   allReviews: Review[];
   privateLoaded: boolean;
@@ -83,6 +84,7 @@ const createDataStore = (init: InitialData) =>
       prebookings: [],
       customers: [],
       adminCoupons: [],
+      couponUses: {},
       allReviews: [],
       privateLoaded: false,
 
@@ -101,7 +103,7 @@ const createDataStore = (init: InitialData) =>
       },
       logout: async () => {
         await api.logout();
-        set({ user: null, orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], allReviews: [], privateLoaded: false });
+        set({ user: null, orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], couponUses: {}, allReviews: [], privateLoaded: false });
       },
       updateAccount: async (patch) => {
         const r = await api.updateAccount(patch);
@@ -114,7 +116,7 @@ const createDataStore = (init: InitialData) =>
         if (!u) return;
         if (u.role === "admin") {
           const r = await api.loadAdmin();
-          if (ok(r)) set({ ...r.data, adminCoupons: r.data.coupons, coupons: r.data.coupons.filter((c) => c.active), privateLoaded: true });
+          if (ok(r)) { const { coupons, ...rest } = r.data; set({ ...rest, adminCoupons: coupons, privateLoaded: true }); }
         } else {
           const r = await api.loadMine();
           if (ok(r)) set({ ...r.data, privateLoaded: true });
@@ -187,13 +189,13 @@ const createDataStore = (init: InitialData) =>
       saveCoupon: async (c, original) => {
         const r = await api.saveCoupon(c, original);
         if (!r.ok) return r.error;
-        set({ adminCoupons: r.data, coupons: r.data.filter((x) => x.active) });
+        set({ adminCoupons: r.data });
         return null;
       },
       deleteCoupon: async (code) => {
         const r = await api.deleteCoupon(code);
         if (!ok(r)) return false;
-        set({ adminCoupons: r.data, coupons: r.data.filter((x) => x.active) });
+        set({ adminCoupons: r.data });
         return true;
       },
       setShipping: async (rates) => {

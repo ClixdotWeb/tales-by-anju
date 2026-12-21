@@ -9,7 +9,7 @@ import {
   PREBOOK_STATUSES, type Coupon, type EnquiryStatus, type PreBookStatus, type PreBookType, type ReturnStatus, type ShippingRates, useData,
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
-import { countsAsRevenue } from "@/lib/shop";
+import { SHIP_SCOPES, countsAsRevenue, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { formatPrice } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -319,9 +319,27 @@ export function CustomersSection() {
 }
 
 /* ================= Coupons ================= */
-const EMPTY_COUPON: Coupon = { code: "", label: "", type: "pct", value: 10, active: true };
+const EMPTY_COUPON: Coupon = normalizeCoupon({ code: "", label: "", type: "pct", value: 10, active: true });
+const SHIP_SCOPE_LABEL: Record<ShipScope, string> = {
+  domestic_standard: "India, standard shipping only",
+  domestic_all: "India, standard and express",
+  all_standard: "Standard shipping, any country (never international express)",
+};
+/** ISO date → YYYY-MM-DD in shop time (IST) for a date input; the server reads it back as IST. */
+const dateInput = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : "");
+function couponRules(c: Coupon) {
+  const r: string[] = [];
+  if (c.minOrder) r.push(`min ${formatPrice(c.minOrder)}`);
+  if (c.startsAt) r.push(`from ${dateInput(c.startsAt)}`);
+  if (c.expiresAt) r.push(`until ${dateInput(c.expiresAt)}`);
+  if (c.maxUsesTotal) r.push(`${c.maxUsesTotal} uses total`);
+  if (c.maxUsesPerUser) r.push(`${c.maxUsesPerUser} per customer`);
+  if (c.type === "ship") r.push(SHIP_SCOPE_LABEL[c.appliesToShipping]);
+  return r.join(" · ") || "No limits";
+}
 export function CouponsSection() {
   const coupons = useData((s) => s.adminCoupons);
+  const uses = useData((s) => s.couponUses);
   const save = useData((s) => s.saveCoupon);
   const del = useData((s) => s.deleteCoupon);
   const toast = useUI((s) => s.toast);
@@ -347,12 +365,13 @@ export function CouponsSection() {
     <div className="space-y-4">
       <div className="flex justify-end"><button onClick={() => { setErr(""); setEdit({ c: EMPTY_COUPON }); }} className="btn-gold"><Plus size={16} /> New coupon</button></div>
       {coupons.length === 0 ? <Empty>No coupons yet.</Empty> : (
-        <Table head={["Code", "Discount", "Shown to customer", "Status", ""]} min={640}>
+        <Table head={["Code", "Discount", "Rules", "Used", "Status", ""]} min={760}>
           {coupons.map((c) => (
             <tr key={c.code}>
               <td className="p-3"><span className="rounded-lg border border-dashed border-ink/25 bg-[#F6F3EF] px-2 py-1 font-mono font-semibold">{c.code}</span></td>
-              <td className="p-3">{describe(c)}</td>
-              <td className="p-3 text-muted">{c.label}</td>
+              <td className="p-3">{describe(c)}<span className="block text-xs text-muted">{c.label}</span></td>
+              <td className="p-3 text-xs text-muted">{couponRules(c)}</td>
+              <td className="p-3">{uses[c.code] ?? 0}{c.maxUsesTotal ? ` / ${c.maxUsesTotal}` : ""}</td>
               <td className="p-3">
                 <button onClick={() => save({ ...c, active: !c.active }, c.code).then((e) => e && toast(e, { tone: "error" }))} className="flex items-center gap-2" aria-label={`${c.active ? "Disable" : "Enable"} ${c.code}`}>
                   <span className={clsx("relative h-5 w-9 rounded-full transition", c.active ? "bg-[#2F6B3A]" : "bg-ink/20")}><span className={clsx("absolute top-0.5 h-4 w-4 rounded-full bg-white transition", c.active ? "left-[18px]" : "left-0.5")} /></span>
@@ -378,6 +397,21 @@ export function CouponsSection() {
                 <Select id="cp-type" value={edit.c.type} options={[{ value: "pct", label: "Percentage off" }, { value: "flat", label: "Fixed amount off (₹)" }, { value: "ship", label: "Free shipping" }]} onChange={(v) => setEdit({ ...edit, c: { ...edit.c, type: v as Coupon["type"] } })} />
               </div>
               {edit.c.type !== "ship" && <NumField id="cp-value" label={edit.c.type === "pct" ? "Percentage (%)" : "Amount (₹)"} value={edit.c.value} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, value: n } })} />}
+              {edit.c.type === "ship" && (
+                <div>
+                  <label htmlFor="cp-scope" className="label">Which shipping is free</label>
+                  <Select id="cp-scope" value={edit.c.appliesToShipping} options={SHIP_SCOPES.map((v) => ({ value: v, label: SHIP_SCOPE_LABEL[v] }))} onChange={(v) => setEdit({ ...edit, c: { ...edit.c, appliesToShipping: v as ShipScope } })} />
+                </div>
+              )}
+              <NumField id="cp-min" label="Minimum order (₹, 0 = none)" value={edit.c.minOrder} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, minOrder: n } })} />
+              <div className="grid grid-cols-2 gap-3">
+                <div><label htmlFor="cp-start" className="label">Starts (optional)</label><input id="cp-start" type="date" value={dateInput(edit.c.startsAt)} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, startsAt: e.target.value || null } })} className="input" /></div>
+                <div><label htmlFor="cp-end" className="label">Ends (optional)</label><input id="cp-end" type="date" value={dateInput(edit.c.expiresAt)} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, expiresAt: e.target.value || null } })} className="input" /></div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <NumField id="cp-total" label="Total uses (0 = no limit)" value={edit.c.maxUsesTotal ?? 0} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, maxUsesTotal: n || null } })} />
+                <NumField id="cp-user" label="Uses per customer (0 = no limit)" value={edit.c.maxUsesPerUser ?? 0} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, maxUsesPerUser: n || null } })} />
+              </div>
               <div><label htmlFor="cp-label" className="label">Text shown at checkout (optional)</label><input id="cp-label" value={edit.c.label} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, label: e.target.value } })} placeholder={describe(edit.c)} className="input" /></div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={edit.c.active} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, active: e.target.checked } })} className="accent-[#A87A2A]" /> Active</label>
               {err && <p role="alert" className="text-sm text-[#7A2E2E]">{err}</p>}

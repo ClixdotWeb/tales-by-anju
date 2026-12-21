@@ -1,10 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { couponDiscount, countsAsRevenue, shippingMethods, stockStatus, DEFAULT_SHIPPING, type Coupon } from "./shop.ts";
+import {
+  couponDiscount, couponProblem, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
+} from "./shop.ts";
 
-const pct: Coupon = { code: "TALES10", label: "", type: "pct", value: 10, active: true };
-const flat: Coupon = { code: "WELCOME50", label: "", type: "flat", value: 50, active: true };
-const ship: Coupon = { code: "FREESHIP", label: "", type: "ship", value: 0, active: true };
+const pct: Coupon = normalizeCoupon({ code: "TALES10", label: "", type: "pct", value: 10, active: true });
+const flat: Coupon = normalizeCoupon({ code: "WELCOME50", label: "", type: "flat", value: 50, active: true });
+const ship: Coupon = normalizeCoupon({ code: "FREESHIP", label: "", type: "ship", value: 0, active: true });
 
 test("percentage coupon rounds to whole rupees", () => {
   assert.equal(couponDiscount(pct, 499), 50); // 49.9 -> 50
@@ -47,4 +50,40 @@ test("only paid (or partly refunded) orders that aren't cancelled count as reven
   assert.equal(countsAsRevenue({ status: "Cancelled", paymentStatus: "paid" }), false);
   assert.equal(countsAsRevenue({ status: "Shipped", paymentStatus: "paid" }), true);
   assert.equal(countsAsRevenue({ status: "Delivered", paymentStatus: "partially_refunded" }), true);
+});
+
+test("coupons saved before the rules existed get safe defaults", () => {
+  const old = normalizeCoupon({ code: "FREESHIP", label: "Free shipping", type: "ship", value: 0, active: true });
+  assert.deepEqual([old.minOrder, old.startsAt, old.expiresAt, old.maxUsesTotal, old.maxUsesPerUser, old.appliesToShipping], [0, null, null, null, null, "domestic_standard"]);
+  assert.equal(normalizeCoupon({ code: "X", appliesToShipping: "everything" as never }).appliesToShipping, "domestic_standard");
+  assert.equal(normalizeCoupon({ code: "X", maxUsesTotal: 0 }).maxUsesTotal, null);
+});
+test("minimum order, dates and usage limits are enforced", () => {
+  const now = new Date("2027-01-15T12:00:00Z");
+  const c = normalizeCoupon({ ...pct, minOrder: 500, startsAt: "2027-01-10T00:00:00Z", expiresAt: "2027-01-20T00:00:00Z", maxUsesTotal: 3, maxUsesPerUser: 1 });
+  assert.equal(couponProblem(c, { subtotal: 600, now }), null);
+  assert.match(couponProblem(c, { subtotal: 499, now })!, /at least ₹500/);
+  assert.match(couponProblem(c, { subtotal: 600, now: new Date("2027-01-09T00:00:00Z") })!, /isn't active yet/);
+  assert.match(couponProblem(c, { subtotal: 600, now: new Date("2027-01-21T00:00:00Z") })!, /expired/);
+  assert.match(couponProblem(c, { subtotal: 600, now, usedTotal: 3 })!, /used up/);
+  assert.match(couponProblem(c, { subtotal: 600, now, usedByUser: 1 })!, /already used/);
+  assert.match(couponProblem({ ...c, active: false }, { subtotal: 600, now })!, /isn't valid/);
+  assert.match(couponProblem(null, { subtotal: 600 })!, /isn't valid/);
+  assert.equal(couponDiscount(c, 499), 0, "no discount below the minimum");
+});
+test("FREESHIP never waives international express", () => {
+  const freeship = DEFAULT_COUPONS.find((c) => c.code === "FREESHIP")!;
+  assert.equal(shippingAfterCoupon(freeship, "India", "std", 49), 0);
+  assert.equal(shippingAfterCoupon(freeship, "India", "exp", 129), 129);
+  assert.equal(shippingAfterCoupon(freeship, "United Kingdom", "std", 899), 899);
+  assert.equal(shippingAfterCoupon(freeship, "United Kingdom", "exp", 1499), 1499);
+  for (const scope of ["domestic_standard", "domestic_all", "all_standard"] as const)
+    for (const country of ["United Kingdom", "Canada", "Other"])
+      assert.equal(shippingAfterCoupon({ type: "ship", appliesToShipping: scope }, country, "exp", 1999), 1999, `${scope} ${country}`);
+  assert.equal(shippingAfterCoupon({ type: "ship", appliesToShipping: "domestic_all" }, "India", "exp", 129), 0);
+  assert.equal(shippingAfterCoupon({ type: "ship", appliesToShipping: "all_standard" }, "Canada", "std", 1199), 0);
+  assert.equal(shippingAfterCoupon(pct, "India", "std", 49), 49, "money-off coupons don't touch shipping");
+});
+test("what the shopper is told about a coupon leaves out its limits", () => {
+  assert.deepEqual(Object.keys(toPublicCoupon(normalizeCoupon({ ...pct, maxUsesTotal: 5 }))).sort(), ["appliesToShipping", "code", "label", "minOrder", "type", "value"]);
 });

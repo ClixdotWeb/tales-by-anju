@@ -36,6 +36,13 @@
       "when": 1797848330869,
       "tag": "0004_review_moderation",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797848649578,
+      "tag": "0005_coupon_redemptions",
+      "breakpoints": true
     }
   ]
 }

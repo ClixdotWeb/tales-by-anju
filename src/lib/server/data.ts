@@ -1,21 +1,20 @@
 import { unstable_cache } from "next/cache";
-import { asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { db, dbUsable } from "./db";
 import * as t from "./schema";
 import type { Book, Category, Order } from "../types";
 import { seedBooks, seedCategories } from "../seed";
 import {
-  DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, normalizeCoupon,
   type Coupon, type Customer, type Enquiry, type PreBooking, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
 } from "../shop";
 
 export const STORE_TAG = "store";
 
-/** Everything every visitor needs: the catalogue and public shop settings. */
+/** Everything every visitor needs: the catalogue and public shop settings. Coupon codes are NOT in here: they are checked one at a time on the server. */
 export type Snapshot = {
   books: Book[];
   categories: Category[];
-  coupons: Coupon[];
   shipping: ShippingRates;
   content: SiteContent;
   reviews: Review[];
@@ -23,12 +22,30 @@ export type Snapshot = {
 
 /** Used when no database is configured yet: the starting catalogue, read-only. */
 const FALLBACK: Snapshot = {
-  books: seedBooks, categories: seedCategories, coupons: DEFAULT_COUPONS, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
+  books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
 };
 
 export async function getSetting<T>(key: "coupons" | "shipping" | "content", fallback: T): Promise<T> {
   const r = await db().select({ value: t.settings.value }).from(t.settings).where(eq(t.settings.key, key)).limit(1);
   return (r[0]?.value as T) ?? fallback;
+}
+
+/** All coupons with their rule fields filled in (older saved coupons get the safe defaults). Server only. */
+export async function loadCoupons(): Promise<Coupon[]> {
+  return (await getSetting<Coupon[]>("coupons", [])).map(normalizeCoupon);
+}
+
+/** How often a code has been used, overall and by one email, counting only orders that aren't cancelled. */
+export async function couponUses(code: string, email: string | null, d: Pick<ReturnType<typeof db>, "select"> = db()) {
+  const [r] = await d
+    .select({
+      total: sql<number>`count(*)::int`,
+      mine: sql<number>`count(*) filter (where ${t.couponRedemptions.email} = ${email ?? ""})::int`,
+    })
+    .from(t.couponRedemptions)
+    .innerJoin(t.orders, eq(t.orders.id, t.couponRedemptions.orderId))
+    .where(and(eq(t.couponRedemptions.code, code), ne(t.orders.status, "Cancelled")));
+  return { usedTotal: r?.total ?? 0, usedByUser: email ? r?.mine ?? 0 : 0 };
 }
 
 /** Reviews shown to the public: only the ones the admin approved. */
@@ -59,10 +76,9 @@ async function loadSocialProof() {
 
 async function loadSnapshot(): Promise<Snapshot> {
   const d = db();
-  const [books, categories, coupons, shipping, content, reviews, proof] = await Promise.all([
+  const [books, categories, shipping, content, reviews, proof] = await Promise.all([
     d.select({ data: t.books.data }).from(t.books).where(eq(t.books.deleted, false)).orderBy(asc(t.books.position), asc(t.books.createdAt)),
     d.select({ data: t.categories.data }).from(t.categories).orderBy(asc(t.categories.position), asc(t.categories.createdAt)),
-    getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
     getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
     getSetting<SiteContent>("content", DEFAULT_CONTENT),
     d.select(reviewCols).from(t.reviews).where(publicReview).orderBy(desc(t.reviews.createdAt)).limit(500),
@@ -71,7 +87,6 @@ async function loadSnapshot(): Promise<Snapshot> {
   return {
     books: books.map((r) => ({ ...r.data, ...(proof.rating.get(r.data.id) ?? { rating: 0, reviewCount: 0 }), sold: proof.sold.get(r.data.id) ?? 0 })),
     categories: categories.map((r) => r.data),
-    coupons: coupons.filter((c) => c.active),
     shipping,
     content,
     reviews: reviews.map(toReview),
@@ -103,19 +118,21 @@ export const toOrder = (r: OrderRow): Order => ({
   paidAt: r.paidAt?.toISOString() ?? null, currency: r.currency, deliveredAt: r.deliveredAt?.toISOString() ?? null,
 });
 
-export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[]; allReviews: Review[] };
+export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[]; couponUses: Record<string, number>; allReviews: Review[] };
 
 export async function loadAdminState(): Promise<AdminState> {
   const d = db();
-  const [orders, customers, returns, enquiries, prebookings, coupons, allReviews] = await Promise.all([
+  const [orders, customers, returns, enquiries, prebookings, coupons, allReviews, uses] = await Promise.all([
     d.select(orderCols).from(t.orders).orderBy(desc(t.orders.createdAt)).limit(2000),
     d.select({ name: t.users.name, email: t.users.email, createdAt: t.users.createdAt }).from(t.users).where(eq(t.users.role, "customer")).orderBy(desc(t.users.createdAt)),
     d.select({ data: t.returns.data }).from(t.returns).orderBy(desc(t.returns.createdAt)),
     d.select({ data: t.enquiries.data }).from(t.enquiries).orderBy(desc(t.enquiries.createdAt)),
     d.select({ data: t.prebookings.data }).from(t.prebookings).orderBy(desc(t.prebookings.createdAt)).limit(2000),
-    getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
+    loadCoupons(),
     // Every review whatever its status, newest first, for moderation.
     d.select(reviewCols).from(t.reviews).orderBy(desc(t.reviews.createdAt)).limit(2000),
+    d.select({ code: t.couponRedemptions.code, n: sql<number>`count(*)::int` }).from(t.couponRedemptions)
+      .innerJoin(t.orders, eq(t.orders.id, t.couponRedemptions.orderId)).where(ne(t.orders.status, "Cancelled")).groupBy(t.couponRedemptions.code),
   ]);
   return {
     orders: orders.map(toOrder),
@@ -124,6 +141,7 @@ export async function loadAdminState(): Promise<AdminState> {
     enquiries: enquiries.map((r) => r.data),
     prebookings: prebookings.map((r) => r.data),
     coupons,
+    couponUses: Object.fromEntries(uses.map((u) => [u.code, u.n])),
     allReviews: allReviews.map(toReview),
   };
 }

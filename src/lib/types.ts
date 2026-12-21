@@ -87,6 +87,8 @@ export interface Order {
   notes?: string;
   /** Set by the checkout page so a double submit returns the first order instead of creating a second. */
   requestId?: string;
+  /** Coupon code used, if any (also recorded in coupon_redemptions). */
+  coupon?: string;
 }
 
 export interface User {

@@ -5,7 +5,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { useMemo } from "react";
 import type { Address, Book, CartItem, Category } from "./types";
 import type { Currency } from "./currency";
-import { couponDiscount } from "./shop";
+import { couponDiscount, type PublicCoupon } from "./shop";
 import { useData } from "./data";
 
 // Shared shop rules and types live in ./shop so the server can use them too.
@@ -24,7 +24,8 @@ interface ShopState {
   compare: string[];
   recent: string[];
   currency: Currency;
-  coupon: string | null;
+  /** A code the server has checked (with what it gives). Checked again when the order is placed. */
+  coupon: PublicCoupon | null;
   orderNote: string;
   addresses: Address[];
   cookieConsent: "accepted" | "declined" | null;
@@ -39,7 +40,7 @@ interface ShopState {
   removeCompare: (id: string) => void;
   pushRecent: (id: string) => void;
   setCurrency: (c: Currency) => void;
-  setCoupon: (c: string | null) => void;
+  setCoupon: (c: PublicCoupon | null) => void;
   setOrderNote: (n: string) => void;
   saveAddress: (a: Omit<Address, "id"> & { id?: string }) => void;
   deleteAddress: (id: string) => void;
@@ -105,12 +106,17 @@ export const useShop = create<ShopState>()(
     }),
     {
       name: "tales-by-anju",
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
       skipHydration: true, // rehydrated in <Providers/> after mount to avoid SSR mismatches
       partialize: (s) => Object.fromEntries(LOCAL_KEYS.map((k) => [k, s[k]])) as Partial<ShopState>,
       // v1 kept demo orders, accounts and admin edits in the browser; keep only the local bits.
-      migrate: (old) => Object.fromEntries(LOCAL_KEYS.filter((k) => old && k in (old as object)).map((k) => [k, (old as Record<string, unknown>)[k]])) as Partial<ShopState>,
+      // v2 stored the coupon as a bare code string; v3 needs the server-checked details, so an old code is dropped.
+      migrate: (old) => {
+        const kept = Object.fromEntries(LOCAL_KEYS.filter((k) => old && k in (old as object)).map((k) => [k, (old as Record<string, unknown>)[k]])) as Partial<ShopState>;
+        if (kept.coupon && typeof kept.coupon !== "object") kept.coupon = null;
+        return kept;
+      },
     }
   )
 );
@@ -145,17 +151,16 @@ export function useCartLines() {
   const cart = useShop((s) => s.cart);
   const catalog = useCatalog();
   const coupon = useShop((s) => s.coupon);
-  const coupons = useData((s) => s.coupons);
   return useMemo(() => {
     const lines = cart
       .map((i) => ({ ...i, book: catalog.find((b) => b.id === i.id)! }))
       .filter((l) => l.book);
     const subtotal = lines.reduce((s, l) => s + l.book.price * l.qty, 0);
-    const c = coupon ? coupons.find((x) => x.code === coupon && x.active) ?? null : null;
-    const discount = couponDiscount(c, subtotal);
+    // An estimate: the server checks the code again (dates, limits) when the order is placed.
+    const discount = couponDiscount(coupon, subtotal);
     const count = lines.reduce((s, l) => s + l.qty, 0);
-    return { lines, subtotal, discount, count, freeShip: c?.type === "ship" };
-  }, [cart, catalog, coupon, coupons]);
+    return { lines, subtotal, discount, count, coupon };
+  }, [cart, catalog, coupon]);
 }
 
 /* ---------------- UI (not persisted) ---------------- */
