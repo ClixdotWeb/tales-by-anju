@@ -29,12 +29,12 @@ function Success() {
           <Check size={40} />
         </motion.span>
         <h1 className="mt-6 text-4xl font-bold">Thank you, {order.address.name.split(" ")[0]}!</h1>
-        <p className="mt-2 text-muted">Your order has been placed. We&apos;re wrapping your books now.</p>
+        <p className="mt-2 text-muted">{order.paymentStatus === "paid" ? "Your order has been placed. We’re wrapping your books now." : "We’ve received your order. We’ll email you to confirm it and explain how to pay."}</p>
         <p className="mt-4 inline-block rounded-full bg-white px-5 py-2 font-mono text-lg font-bold shadow-sm ring-1 ring-ink/10">{order.id}</p>
       </div>
 
       <div className="card mt-8 p-6">
-        <p className="flex items-start gap-3 text-sm"><Mail size={18} className="mt-0.5 shrink-0 text-gold-dark" /><span className="min-w-0">A confirmation email was sent to <strong className="break-all">{order.email}</strong>.</span></p>
+        <p className="flex items-start gap-3 text-sm"><Mail size={18} className="mt-0.5 shrink-0 text-gold-dark" /><span className="min-w-0">We emailed the details to <strong className="break-all">{order.email}</strong>.</span></p>
         <ul className="mt-5 divide-y divide-ink/10 text-sm">
           {order.items.map((i) => (
             <li key={i.id} className="flex justify-between py-2"><span>{i.title} × {i.qty}</span><span>{formatPrice(i.price * i.qty)}</span></li>
@@ -43,7 +43,7 @@ function Success() {
         <dl className="mt-3 space-y-1 border-t border-ink/10 pt-3 text-sm">
           {order.discount > 0 && <div className="flex justify-between"><dt>Discount</dt><dd>−{formatPrice(order.discount)}</dd></div>}
           <div className="flex justify-between"><dt>Shipping</dt><dd>{order.shipping ? formatPrice(order.shipping) : "Free"}</dd></div>
-          <div className="flex justify-between text-lg font-bold"><dt>Total paid</dt><dd>{formatPrice(order.total)}</dd></div>
+          <div className="flex justify-between text-lg font-bold"><dt>{order.paymentStatus === "paid" ? "Total paid" : "Total to pay"}</dt><dd>{formatPrice(order.total)}</dd></div>
         </dl>
         <div className="mt-5 grid gap-4 text-sm sm:grid-cols-2">
           <div><p className="label">Ship to</p><p>{order.address.name}<br />{order.address.line1}{order.address.line2 && `, ${order.address.line2}`}<br />{order.address.city}, {order.address.state} {order.address.postcode}<br />{order.address.country}</p></div>

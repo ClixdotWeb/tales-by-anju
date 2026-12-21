@@ -1,5 +1,5 @@
 import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
-import type { Book, Category, Order, OrderStatus } from "../types";
+import type { Book, Category, Order, OrderStatus, PaymentStatus } from "../types";
 import type { Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review } from "../shop";
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -82,8 +82,16 @@ export const orders = pgTable(
     total: integer("total").notNull(),
     data: jsonb("data").$type<Order>().notNull(),
     createdAt: created(),
+    /** Only a verified gateway webhook may set "paid". Every order starts "pending". */
+    paymentStatus: text("payment_status").$type<PaymentStatus>().notNull().default("pending"),
+    paymentProvider: text("payment_provider"),
+    /** The gateway's payment / intent id. */
+    paymentRef: text("payment_ref"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    currency: text("currency").notNull().default("INR"),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
   },
-  (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt)]
+  (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt), index("orders_payment_status_idx").on(t.paymentStatus)]
 );
 
 export const reviews = pgTable("reviews", {

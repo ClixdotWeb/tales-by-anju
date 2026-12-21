@@ -65,12 +65,23 @@ export async function getSnapshot(): Promise<Snapshot> {
 }
 
 /* ---------- admin & account reads (never cached) ---------- */
+/** Columns read with every order: status and payment live in their own columns, which win over the stored JSON. */
+export const orderCols = {
+  data: t.orders.data, status: t.orders.status, paymentStatus: t.orders.paymentStatus, paymentProvider: t.orders.paymentProvider,
+  paymentRef: t.orders.paymentRef, paidAt: t.orders.paidAt, currency: t.orders.currency, deliveredAt: t.orders.deliveredAt,
+};
+type OrderRow = { data: Order; status: Order["status"]; paymentStatus: Order["paymentStatus"]; paymentProvider: string | null; paymentRef: string | null; paidAt: Date | null; currency: string; deliveredAt: Date | null };
+export const toOrder = (r: OrderRow): Order => ({
+  ...r.data, status: r.status, paymentStatus: r.paymentStatus, paymentProvider: r.paymentProvider, paymentRef: r.paymentRef,
+  paidAt: r.paidAt?.toISOString() ?? null, currency: r.currency, deliveredAt: r.deliveredAt?.toISOString() ?? null,
+});
+
 export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[] };
 
 export async function loadAdminState(): Promise<AdminState> {
   const d = db();
   const [orders, customers, returns, enquiries, prebookings, coupons] = await Promise.all([
-    d.select({ data: t.orders.data, status: t.orders.status }).from(t.orders).orderBy(desc(t.orders.createdAt)).limit(2000),
+    d.select(orderCols).from(t.orders).orderBy(desc(t.orders.createdAt)).limit(2000),
     d.select({ name: t.users.name, email: t.users.email, createdAt: t.users.createdAt }).from(t.users).where(eq(t.users.role, "customer")).orderBy(desc(t.users.createdAt)),
     d.select({ data: t.returns.data }).from(t.returns).orderBy(desc(t.returns.createdAt)),
     d.select({ data: t.enquiries.data }).from(t.enquiries).orderBy(desc(t.enquiries.createdAt)),
@@ -78,7 +89,7 @@ export async function loadAdminState(): Promise<AdminState> {
     getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
   ]);
   return {
-    orders: orders.map((r) => ({ ...r.data, status: r.status })),
+    orders: orders.map(toOrder),
     customers: customers.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
     returns: returns.map((r) => r.data),
     enquiries: enquiries.map((r) => r.data),
@@ -90,10 +101,10 @@ export async function loadAdminState(): Promise<AdminState> {
 export async function loadCustomerState(email: string) {
   const d = db();
   const [orders, returns] = await Promise.all([
-    d.select({ data: t.orders.data, status: t.orders.status }).from(t.orders).where(eq(t.orders.email, email)).orderBy(desc(t.orders.createdAt)),
+    d.select(orderCols).from(t.orders).where(eq(t.orders.email, email)).orderBy(desc(t.orders.createdAt)),
     d.select({ data: t.returns.data }).from(t.returns).where(eq(t.returns.email, email)).orderBy(desc(t.returns.createdAt)),
   ]);
-  return { orders: orders.map((r) => ({ ...r.data, status: r.status })), returns: returns.map((r) => r.data) };
+  return { orders: orders.map(toOrder), returns: returns.map((r) => r.data) };
 }
 
 export async function booksByIds(ids: string[]) {

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { couponDiscount, shippingMethods, stockStatus, DEFAULT_SHIPPING, type Coupon } from "./shop.ts";
+import { couponDiscount, countsAsRevenue, shippingMethods, stockStatus, DEFAULT_SHIPPING, type Coupon } from "./shop.ts";
 
 const pct: Coupon = { code: "TALES10", label: "", type: "pct", value: 10, active: true };
 const flat: Coupon = { code: "WELCOME50", label: "", type: "flat", value: 50, active: true };
@@ -37,4 +37,14 @@ test("stock status follows stock, but pre-orders stay pre-orders", () => {
   assert.equal(stockStatus({ status: "in_stock" }, 0), "out_of_stock");
   assert.equal(stockStatus({ status: "out_of_stock" }, 5), "in_stock");
   assert.equal(stockStatus({ status: "preorder" }, 0), "preorder");
+});
+
+test("only paid (or partly refunded) orders that aren't cancelled count as revenue", () => {
+  assert.equal(countsAsRevenue({ status: "Placed", paymentStatus: "pending" }), false);
+  assert.equal(countsAsRevenue({ status: "Placed" }), false);
+  assert.equal(countsAsRevenue({ status: "Delivered", paymentStatus: "failed" }), false);
+  assert.equal(countsAsRevenue({ status: "Delivered", paymentStatus: "refunded" }), false);
+  assert.equal(countsAsRevenue({ status: "Cancelled", paymentStatus: "paid" }), false);
+  assert.equal(countsAsRevenue({ status: "Shipped", paymentStatus: "paid" }), true);
+  assert.equal(countsAsRevenue({ status: "Delivered", paymentStatus: "partially_refunded" }), true);
 });

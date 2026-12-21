@@ -9,6 +9,7 @@ import {
   PREBOOK_STATUSES, type Coupon, type EnquiryStatus, type PreBookStatus, type PreBookType, type ReturnStatus, type ShippingRates, useData,
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
+import { countsAsRevenue } from "@/lib/shop";
 import { formatPrice } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -63,27 +64,25 @@ function NumField({ id, label, value, onChange }: { id: string; label: string; v
 export function PaymentsSection() {
   const orders = useData((s) => s.orders);
   const returns = useData((s) => s.returns);
-  const refunded = new Set(returns.filter((r) => r.status === "Refunded").map((r) => r.orderId));
-  const state = (o: (typeof orders)[number]) =>
-    refunded.has(o.id) ? { t: "Refunded", tone: "grey" as const }
-      : o.status === "Cancelled" ? { t: "Voided", tone: "red" as const }
-      : o.paymentMethod.startsWith("Cash") ? (o.status === "Delivered" ? { t: "Collected", tone: "green" as const } : { t: "Due on delivery", tone: "amber" as const })
-      : { t: "Paid", tone: "green" as const };
-  const byMethod = useMemo(() => {
-    const m: Record<string, { n: number; amt: number }> = {};
-    for (const o of orders) { if (o.status === "Cancelled") continue; const k = o.paymentMethod.split(" (")[0]; m[k] ??= { n: 0, amt: 0 }; m[k].n++; m[k].amt += o.total; }
-    return Object.entries(m);
-  }, [orders]);
-  const received = orders.filter((o) => state(o).t === "Paid" || state(o).t === "Collected").reduce((s, o) => s + o.total, 0);
-  const due = orders.filter((o) => state(o).t === "Due on delivery").reduce((s, o) => s + o.total, 0);
+  const refundRequested = new Set(returns.filter((r) => r.status === "Refunded").map((r) => r.orderId));
+  // Payment status comes from the order (set only by a verified gateway webhook once one is connected).
+  const state = (o: (typeof orders)[number]) => {
+    const p = o.paymentStatus ?? "pending";
+    if (p === "paid") return { t: "Paid", tone: "green" as const };
+    if (p === "refunded") return { t: "Refunded", tone: "grey" as const };
+    if (p === "partially_refunded") return { t: "Part refunded", tone: "grey" as const };
+    if (p === "failed") return { t: "Failed", tone: "red" as const };
+    return o.status === "Cancelled" ? { t: "Cancelled, unpaid", tone: "grey" as const } : { t: "Awaiting payment", tone: "amber" as const };
+  };
+  const received = orders.filter(countsAsRevenue).reduce((s, o) => s + o.total, 0);
+  const due = orders.filter((o) => o.status !== "Cancelled" && (o.paymentStatus ?? "pending") === "pending").reduce((s, o) => s + o.total, 0);
 
   if (!orders.length) return <Empty>No payments yet. They appear here when customers place orders.</Empty>;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Received" value={formatPrice(received)} />
-        {due > 0 && <Stat label="Due (cash on delivery)" value={formatPrice(due)} note="older orders" />}
-        {byMethod.slice(0, 2).map(([k, v]) => <Stat key={k} label={k} value={formatPrice(v.amt)} note={`${v.n} order${v.n > 1 ? "s" : ""}`} />)}
+        <Stat label="Received (paid)" value={formatPrice(received)} />
+        <Stat label="Awaiting payment" value={formatPrice(due)} note="not counted as revenue" />
       </div>
       <Table head={["Order", "Date", "Customer", "Method", "Amount", "Payment"]}>
         {orders.map((o) => (
@@ -93,11 +92,11 @@ export function PaymentsSection() {
             <td className="p-3">{o.address.name}<br /><span className="text-xs text-muted">{o.email}</span></td>
             <td className="p-3">{o.paymentMethod}</td>
             <td className="p-3 font-semibold">{formatPrice(o.total)}</td>
-            <td className="p-3"><Pill tone={state(o).tone}>{state(o).t}</Pill></td>
+            <td className="p-3"><Pill tone={state(o).tone}>{state(o).t}</Pill>{refundRequested.has(o.id) && o.paymentStatus !== "refunded" && <span className="mt-1 block text-xs text-muted">Return marked refunded</span>}</td>
           </tr>
         ))}
       </Table>
-      <p className="text-xs text-muted">Test mode: no real money moves. With Razorpay connected, payment status would come from Razorpay.</p>
+      <p className="text-xs text-muted">No payment gateway is connected yet, so orders stay &quot;Awaiting payment&quot; and revenue counts only paid orders.</p>
     </div>
   );
 }
@@ -288,7 +287,7 @@ export function CustomersSection() {
     for (const o of orders) {
       const k = o.email.toLowerCase();
       const row = m.get(k) ?? { name: o.address.name, email: k, registered: false, orders: 0, spent: 0 };
-      row.orders++; if (o.status !== "Cancelled") row.spent += o.total;
+      row.orders++; if (countsAsRevenue(o)) row.spent += o.total;
       if (!row.last || o.createdAt > row.last) row.last = o.createdAt;
       m.set(k, row);
     }
@@ -299,7 +298,7 @@ export function CustomersSection() {
   return (
     <div className="space-y-4">
       <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search customers…" aria-label="Search customers" className="input max-w-xs" />
-      <Table head={["Customer", "Account", "Orders", "Total spent", "Last order"]}>
+      <Table head={["Customer", "Account", "Orders", "Paid total", "Last order"]}>
         {list.map((r) => (
           <tr key={r.email}>
             <td className="p-3">
@@ -439,7 +438,8 @@ export function ReportsSection() {
   const orders = useData((s) => s.orders);
   const catalog = useCatalog();
   const cats = useCategories();
-  const live = orders.filter((o) => o.status !== "Cancelled");
+  // Revenue, order count and sales use paid orders only; "Orders by status" shows every order.
+  const live = orders.filter(countsAsRevenue);
   const revenue = live.reduce((s, o) => s + o.total, 0);
   const units = live.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
   const byStatus = ["Placed", "Packed", "Shipped", "Delivered", "Cancelled"].map((st) => [st, orders.filter((o) => o.status === st).length] as [string, number]);
@@ -455,7 +455,7 @@ export function ReportsSection() {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Revenue" value={formatPrice(revenue)} />
-        <Stat label="Orders" value={live.length} note={`${orders.length - live.length} cancelled`} />
+        <Stat label="Paid orders" value={live.length} note={`${orders.length - live.length} unpaid or cancelled`} />
         <Stat label="Average order" value={formatPrice(live.length ? Math.round(revenue / live.length) : 0)} />
         <Stat label="Books sold" value={units} />
       </div>

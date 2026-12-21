@@ -168,10 +168,11 @@ const isCod = (o: Order) => /cash on delivery/i.test(o.paymentMethod);
 type OrderKind = "Placed" | "Shipped" | "Delivered" | "Cancelled";
 const ORDER_COPY: Record<OrderKind, { subject: (id: string) => string; preview: string; title: (n: string) => string; intro: string }> = {
   Placed: {
-    subject: (id) => `Your Tales by Anju order ${id} is confirmed`,
-    preview: "Thank you! Your order is confirmed.",
+    // Neutral wording: until a payment gateway is connected, orders arrive unpaid and the shop confirms them by email.
+    subject: (id) => `We've received your Tales by Anju order ${id}`,
+    preview: "Thank you! We've received your order.",
     title: (n) => `Thank you, ${n}!`,
-    intro: "We've received your order and our team is getting your books ready.",
+    intro: "We've received your order. We'll be in touch shortly to confirm it and, if it isn't paid yet, explain how to pay.",
   },
   Shipped: {
     subject: (id) => `Your Tales by Anju order ${id} has shipped`,

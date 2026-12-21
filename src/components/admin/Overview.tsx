@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { useCatalog, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import type { Order } from "@/lib/types";
+import { countsAsRevenue } from "@/lib/shop";
 import { ChevronLeft, ChevronRight } from "@/components/Icons";
 
 /* ---------- small icons used only here ---------- */
@@ -23,7 +24,8 @@ type Go = (tab: "orders" | "prebooks" | "customers" | "products" | "reports") =>
 const DAY = 864e5;
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const fmtDate = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-const live = (o: Order) => o.status !== "Cancelled";
+/** Only paid orders count towards revenue and sales. */
+const live = (o: Order) => countsAsRevenue(o);
 
 /** Current and previous range for a period. */
 function ranges(p: Period, now = new Date()) {

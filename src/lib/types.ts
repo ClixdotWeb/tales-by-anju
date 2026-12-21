@@ -61,6 +61,8 @@ export interface Address {
 }
 
 export type OrderStatus = "Placed" | "Packed" | "Shipped" | "Delivered" | "Cancelled";
+export const PAYMENT_STATUSES = ["pending", "paid", "failed", "refunded", "partially_refunded"] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
 export interface Order {
   id: string;
@@ -76,6 +78,12 @@ export interface Order {
   shippingMethod: string;
   address: Omit<Address, "id">;
   status: OrderStatus;
+  /** Read from the orders table columns (the source of truth), not from the stored JSON. */
+  paymentStatus?: PaymentStatus;
+  paymentProvider?: string | null;
+  paymentRef?: string | null;
+  paidAt?: string | null;
+  deliveredAt?: string | null;
   notes?: string;
   /** Set by the checkout page so a double submit returns the first order instead of creating a second. */
   requestId?: string;

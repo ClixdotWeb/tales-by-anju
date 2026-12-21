@@ -85,6 +85,12 @@ check("stock untouched by rejected orders", (await stockNow()) === 3, String(awa
 const good = await order(new Client(rnd()));
 check("normal order accepted, total from the database (₹100 + ₹49 shipping)", good.ok && good.data.total === 149, JSON.stringify(good));
 const claimed = await order(new Client(rnd()), { paymentMethod: "Paid in full" });
+check("new orders start with payment status 'pending'", good.data?.paymentStatus === "pending" && good.data?.currency === "INR", JSON.stringify(good.data?.paymentStatus));
+for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", good.data.id, st);
+const delivered = await admin.call("getOrder", good.data.id);
+check("delivered_at is stamped when the order becomes Delivered", delivered.ok && delivered.data.status === "Delivered" && !!delivered.data.deliveredAt && Date.now() - Date.parse(delivered.data.deliveredAt) < 120_000, JSON.stringify(delivered.data?.deliveredAt));
+const adminState = await admin.call("loadAdmin");
+check("unpaid orders are in the admin list but marked pending", adminState.ok && adminState.data.orders.some((o) => o.id === good.data.id && o.paymentStatus === "pending"));
 check("the browser can't claim a payment: order waits for payment", claimed.ok && claimed.data.paymentMethod === "Awaiting payment", JSON.stringify(claimed.data?.paymentMethod));
 await admin.call("patchBook", bookId, { stock: 3 });
 

@@ -13,7 +13,7 @@ import * as t from "./server/schema";
 import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
 import { AWAITING_PAYMENT, checkoutEnabled, randomId } from "./payment";
 import { hashPassword, verifyPassword } from "./server/password";
-import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, type AdminState } from "./server/data";
+import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, orderCols, toOrder, type AdminState } from "./server/data";
 import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
 import {
@@ -210,12 +210,12 @@ export async function loadMine() {
 /** An order can be viewed by its customer, the admin, or the browser that just placed it. */
 export async function getOrder(id: string) {
   return act<Order | null>(async () => {
-    const [row] = await db().select().from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
+    const [row] = await db().select({ ...orderCols, id: t.orders.id, email: t.orders.email }).from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
     if (!row) return null;
     const me = await getCurrentUser();
     const justPlaced = (await cookies()).get("tba_last_order")?.value === row.id;
     if (!justPlaced && me?.role !== "admin" && !(me?.verified && me.email === row.email)) return null;
-    return { ...row.data, status: row.status };
+    return toOrder(row);
   });
 }
 
@@ -248,8 +248,8 @@ export async function placeOrder(input: PlaceOrderInput) {
     const requestId = typeof input.requestId === "string" && /^[A-Za-z0-9-]{16,64}$/.test(input.requestId) ? input.requestId : undefined;
     const findByRequest = async () => {
       if (!requestId) return null;
-      const [r] = await db().select().from(t.orders).where(sql`${t.orders.data}->>'requestId' = ${requestId}`).limit(1);
-      return r && r.email === e ? ({ ...r.data, status: r.status } as Order) : null;
+      const [r] = await db().select({ ...orderCols, email: t.orders.email }).from(t.orders).where(sql`${t.orders.data}->>'requestId' = ${requestId}`).limit(1);
+      return r && r.email === e ? toOrder(r) : null;
     };
     const again = await findByRequest();
     if (again) return again;
@@ -301,10 +301,11 @@ export async function placeOrder(input: PlaceOrderInput) {
         shippingMethod: allDigital ? "Digital delivery" : `${method.label} (${method.eta})`,
         address,
         status: "Placed",
+        paymentStatus: "pending",
         notes: str(input.notes, "Note", { max: 1000 }) || undefined,
         requestId,
       };
-      await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o });
+      await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o, paymentStatus: "pending", currency: o.currency });
       for (const l of lines) {
         const stock = l.tracked ? l.book.stock - l.qty : l.book.stock;
         const data: Book = { ...l.book, stock, status: l.tracked ? stockStatus(l.book, stock) : l.book.status, sold: l.book.sold + l.qty };
@@ -646,7 +647,9 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
           await tx.update(t.books).set({ data: { ...b.data, stock, status: stockStatus(b.data, stock), sold: Math.max(0, b.data.sold - delta * it.qty) } }).where(eq(t.books.id, it.id));
         }
       }
-      await tx.update(t.orders).set({ status, data: { ...o.data, status } }).where(eq(t.orders.id, id));
+      // delivered_at starts the return window, so it is stamped the moment the order becomes Delivered.
+      const deliveredAt = status === "Delivered" && o.status !== "Delivered" ? new Date() : o.deliveredAt;
+      await tx.update(t.orders).set({ status, data: { ...o.data, status }, deliveredAt }).where(eq(t.orders.id, id));
       return o;
     });
     // Tell the customer when their order ships or arrives (only when the status actually changes).

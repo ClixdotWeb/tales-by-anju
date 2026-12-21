@@ -87,6 +87,11 @@ export function deliveryEstimate(input: string) {
   return null;
 }
 
+/** Revenue and sales figures count only orders whose payment a gateway has confirmed (never "pending" ones). */
+export function countsAsRevenue(o: { status: string; paymentStatus?: string }) {
+  return o.status !== "Cancelled" && (o.paymentStatus === "paid" || o.paymentStatus === "partially_refunded");
+}
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;
