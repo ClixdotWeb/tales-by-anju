@@ -19,6 +19,10 @@ import { STORE_TAG, couponUses, getSetting, loadAdminState, loadCoupons, loadCus
 import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
 import { captureError } from "./server/monitoring";
+import { openCheckoutUrl, startCheckout } from "./server/checkout";
+import { releaseUnpaidOrder } from "./server/orders";
+import { stripe } from "./server/stripe";
+import { site } from "./site";
 import {
   enquiryCustomerEmail, enquiryShopEmail, orderEmail, orderShopEmail, prebookCustomerEmail, prebookShopEmail,
   prebookStatusEmail, resetEmail, returnEmail, returnShopEmail, verifyEmail, welcomeEmail,
@@ -263,9 +267,15 @@ export type PlaceOrderInput = {
   newsletter?: boolean;
 };
 
-/** Creates the order with prices, discounts, shipping and stock all checked against the database. */
+export type PlacedOrder = Order & { checkoutUrl: string };
+
+/**
+ * Creates the order (prices, discount, shipping and stock all checked against the database), reserves its stock, and
+ * starts a Stripe Checkout Session for exactly that total. The order stays "pending" until Stripe's webhook says it
+ * was paid; nothing here, and nothing the browser sends, can mark it paid.
+ */
 export async function placeOrder(input: PlaceOrderInput) {
-  return act<Order>(async () => {
+  return act<PlacedOrder>(async () => {
     // Checked here as well as on the page, so a hand-made request can't place orders while checkout is off.
     if (!checkoutEnabled()) throw new UserError("Online ordering isn't open yet. Please order on WhatsApp or by email.");
     const e = email(input.email);
@@ -280,8 +290,16 @@ export async function placeOrder(input: PlaceOrderInput) {
       const [r] = await db().select({ ...orderCols, email: t.orders.email }).from(t.orders).where(sql`${t.orders.data}->>'requestId' = ${requestId}`).limit(1);
       return r && r.email === e ? toOrder(r) : null;
     };
+    const resume = async (o: Order): Promise<PlacedOrder> => {
+      // The same checkout submitted again (double click, back button): send them to the same payment page.
+      if (o.paymentStatus === "paid") return { ...o, checkoutUrl: `${site.url}/checkout/success?id=${encodeURIComponent(o.id)}` };
+      const [row] = await db().select({ sid: t.orders.stripeSessionId }).from(t.orders).where(eq(t.orders.id, o.id)).limit(1);
+      const url = o.status === "Placed" && o.paymentStatus === "pending" ? await openCheckoutUrl(row?.sid).catch(() => null) : null;
+      if (!url) throw new UserError("That checkout has expired. Please reload the page and try again.");
+      return { ...o, checkoutUrl: url };
+    };
     const again = await findByRequest();
-    if (again) return again;
+    if (again) return resume(again);
     const a = input.address ?? ({} as PlaceOrderInput["address"]);
     const address = {
       name: str(a.name, "Name", { min: 2, max: 100 }), phone: str(a.phone, "Phone", { min: 8, max: 20 }),
@@ -361,18 +379,46 @@ export async function placeOrder(input: PlaceOrderInput) {
       // Two identical submits at the same moment: the second hits the unique request id and gets the first order back.
       const dup = dbCode(err) === "23505" ? await findByRequest() : null;
       if (!dup) throw err;
-      return dup;
+      return resume(dup);
     }
 
     (await cookies()).set("tba_last_order", order.id, { httpOnly: true, sameSite: "lax", secure: await isHttps(), path: "/", maxAge: 86_400 });
     if (input.newsletter === true)
       void db().insert(t.subscribers).values({ email: e, source: "checkout" }).onConflictDoNothing().catch((err) => console.error("[newsletter]", (err as Error).message));
-    sendMailLater(
-      { to: order.email, ...orderEmail("Placed", order) },
-      { to: shopInbox(), replyTo: order.email, ...orderShopEmail(order) }
-    );
     refresh();
-    return order;
+    // Order emails go out when Stripe confirms the payment (webhook), not now.
+    let checkoutUrl: string;
+    try {
+      checkoutUrl = await startCheckout(order, `checkout-${requestId ?? order.id}`);
+    } catch (err) {
+      console.error("[checkout] could not start Stripe Checkout:", (err as Error).message);
+      captureError(err, { kind: "checkout-start" });
+      await releaseUnpaidOrder(order.id, "Payment could not be started").catch(() => {});
+      refresh();
+      throw new UserError("We couldn't open the secure payment page. Nothing was charged. Please try again in a moment.");
+    }
+    return { ...order, checkoutUrl };
+  });
+}
+
+/**
+ * The customer came back from Stripe without paying ("back to cart"). Ends that payment session and puts the stock back
+ * straight away instead of waiting for it to expire. Only the browser that placed the order may do this.
+ */
+export async function abandonCheckout(orderId: string) {
+  return act(async () => {
+    const id = String(orderId);
+    if ((await cookies()).get("tba_last_order")?.value !== id) return null;
+    const [o] = await db().select({ sid: t.orders.stripeSessionId, status: t.orders.status, pay: t.orders.paymentStatus }).from(t.orders).where(eq(t.orders.id, id)).limit(1);
+    if (!o || o.status !== "Placed" || o.pay !== "pending") return null;
+    if (o.sid) {
+      // If Stripe says it is already complete, leave the order alone: the webhook will mark it paid.
+      const s = await stripe().checkout.sessions.retrieve(o.sid).catch(() => null);
+      if (s?.status === "complete") return null;
+      if (s?.status === "open") await stripe().checkout.sessions.expire(o.sid).catch(() => {});
+    }
+    if (await releaseUnpaidOrder(id, "Payment not completed (customer went back to the cart)", { actor: "customer" })) refresh();
+    return null;
   });
 }
 

@@ -57,6 +57,13 @@
       "when": 1797851094911,
       "tag": "0007_order_minor_amounts",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797851527957,
+      "tag": "0008_order_stripe_session",
+      "breakpoints": true
     }
   ]
 }

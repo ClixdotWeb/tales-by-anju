@@ -89,6 +89,8 @@ export interface Order {
   notes?: string;
   /** Set by the checkout page so a double submit returns the first order instead of creating a second. */
   requestId?: string;
+  /** Why an unpaid order was cancelled automatically (e.g. "payment not completed"). */
+  cancelReason?: string;
   /** Coupon code used, if any (also recorded in coupon_redemptions). */
   coupon?: string;
 }

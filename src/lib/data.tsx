@@ -39,7 +39,7 @@ export interface DataState extends InitialData {
   loadPrivate: () => Promise<void>;
   fetchOrder: (id: string) => Promise<Order | null>;
 
-  placeOrder: (o: api.PlaceOrderInput) => Promise<Order | string>;
+  placeOrder: (o: api.PlaceOrderInput) => Promise<api.PlacedOrder | string>;
   addReview: (r: Omit<Review, "id" | "date">) => Promise<boolean>;
   addEnquiry: (e: Omit<Enquiry, "id" | "status" | "createdAt">) => Promise<boolean>;
   requestReturn: (orderId: string, reason: string) => Promise<boolean>;

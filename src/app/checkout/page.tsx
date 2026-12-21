@@ -100,9 +100,8 @@ export default function CheckoutPage() {
       setBusy(false);
       return toast(res, { tone: "error" });
     }
-    const order: Order = res;
-    clearCart();
-    router.push(`/checkout/success?id=${order.id}`);
+    // Off to Stripe's secure payment page. The cart is kept until the payment is confirmed.
+    window.location.assign(res.checkoutUrl);
   };
 
 
@@ -122,7 +121,7 @@ export default function CheckoutPage() {
     <div className="container py-8 md:py-12">
       <Breadcrumbs items={[{ href: "/", label: "Home" }, { href: "/cart", label: "Cart" }, { label: "Checkout" }]} />
       <h1 className="mt-4 text-4xl font-bold">Checkout</h1>
-      <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold"><Shield size={14} /> No payment is taken online yet</p>
+      <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-gold/15 px-3 py-1 text-xs font-semibold"><Shield size={14} /> Secure payment by Stripe</p>
 
       <form onSubmit={submit} noValidate className="mt-8 grid gap-8 lg:grid-cols-[1fr_400px]">
         <div className="min-w-0 space-y-8">
@@ -162,8 +161,7 @@ export default function CheckoutPage() {
           <section className="card p-6" aria-labelledby="c4">
             <h2 id="c4" className="text-xl font-bold">3. Payment</h2>
             <p className="mt-3 text-sm text-muted">
-              Online payment isn&apos;t switched on yet. Place your order and we&apos;ll email you to confirm it and explain how to pay.
-              Nothing is charged now.
+              You&apos;ll pay on Stripe&apos;s secure page: cards, Apple Pay, Google Pay and other local methods. We never see your card details.
             </p>
           </section>
           <Link href="/cart" className="inline-flex items-center gap-1 text-sm font-semibold hover:text-gold-dark"><ChevronLeft size={16} /> Back to cart</Link>
@@ -192,7 +190,7 @@ export default function CheckoutPage() {
           </dl>
           <p className="mt-2 text-xs text-muted">Prices are in {shopCurrency()}. On the secure payment page you may be offered your own currency.</p>
           <button disabled={busy} className="btn-gold mt-6 w-full py-3.5 text-base">
-            {busy ? "Placing order…" : "Place order"}
+            {busy ? "Opening secure payment…" : `Continue to payment · ${price(total)}`}
           </button>
           <p className="mt-3 text-center text-xs text-muted">By placing your order you agree to our <Link href="/policies/terms" className="underline">terms</Link>.</p>
         </aside>

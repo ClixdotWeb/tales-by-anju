@@ -93,8 +93,12 @@ export const orders = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true }),
     currency: text("currency").notNull().default("INR"),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    /** Stripe Checkout Session that pays for this order. */
+    stripeSessionId: text("stripe_session_id"),
+    /** Unpaid orders are released (stock back, Cancelled) after this time if no payment arrives. */
+    paymentExpiresAt: timestamp("payment_expires_at", { withTimezone: true }),
   },
-  (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt), index("orders_payment_status_idx").on(t.paymentStatus)]
+  (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt), index("orders_payment_status_idx").on(t.paymentStatus), uniqueIndex("orders_stripe_session_idx").on(t.stripeSessionId)]
 );
 
 export const reviews = pgTable(

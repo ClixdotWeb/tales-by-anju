@@ -4,22 +4,66 @@ import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { useData } from "@/lib/store";
+import { useShop } from "@/lib/store";
+import { getOrder } from "@/lib/actions";
 import { formatPrice } from "@/lib/currency";
 import type { Order } from "@/lib/types";
 import { Check, Mail } from "@/components/Icons";
 
+/**
+ * Stripe sends the customer here after paying. This page never marks anything paid: it asks our server (which only
+ * learns about payments from Stripe's signed webhook) every few seconds until the order shows as paid.
+ */
 function Success() {
   const id = useSearchParams().get("id");
-  const fetchOrder = useData((s) => s.fetchOrder);
+  const clearCart = useShop((s) => s.clearCart);
   const [order, setOrder] = useState<Order | null | undefined>(undefined);
-  useEffect(() => { if (id) fetchOrder(id).then(setOrder); else setOrder(null); }, [id, fetchOrder]);
+  const [waitedTooLong, setWaitedTooLong] = useState(false);
+  useEffect(() => {
+    if (!id) return setOrder(null);
+    let stop = false, tries = 0;
+    const poll = async () => {
+      const r = await getOrder(id);
+      if (stop) return;
+      const o = r.ok ? r.data : null;
+      setOrder(o);
+      const settled = !o || o.paymentStatus === "paid" || o.status === "Cancelled" || o.paymentStatus === "failed";
+      if (o?.paymentStatus === "paid") clearCart();
+      if (!settled) {
+        tries++;
+        if (tries > 40) setWaitedTooLong(true);
+        else setTimeout(poll, tries < 10 ? 2000 : 5000);
+      }
+    };
+    void poll();
+    return () => { stop = true; };
+  }, [id, clearCart]);
   if (order === undefined) return <div className="skeleton mx-auto h-80 max-w-2xl" />;
   if (!order)
     return (
       <div className="text-center">
         <h1 className="text-3xl font-bold">Order not found</h1>
         <Link href="/account" className="btn-gold mt-6">View my orders</Link>
+      </div>
+    );
+  if (order.status === "Cancelled" || order.paymentStatus === "failed")
+    return (
+      <div className="card mx-auto max-w-xl p-8 text-center">
+        <h1 className="text-3xl font-bold">Payment not completed</h1>
+        <p className="mt-3 text-muted">Order {order.id} wasn&apos;t paid, so it has been cancelled and nothing was charged. Your cart is still here.</p>
+        <Link href="/cart" className="btn-gold mt-6">Back to cart</Link>
+      </div>
+    );
+  if (order.paymentStatus !== "paid")
+    return (
+      <div className="card mx-auto max-w-xl p-8 text-center" role="status" aria-live="polite">
+        <h1 className="text-3xl font-bold">Processing your payment…</h1>
+        <p className="mt-3 text-muted">
+          {waitedTooLong
+            ? "This is taking longer than usual. You don't need to pay again: we'll email you as soon as the payment is confirmed."
+            : "Please wait a moment while we confirm your payment with our payment provider. Don't pay again."}
+        </p>
+        <p className="mt-4 font-mono text-lg font-bold">{order.id}</p>
       </div>
     );
   return (

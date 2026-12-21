@@ -20,6 +20,12 @@ jobs:
       ADMIN_PASSWORD: ci-admin-password-1
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
       CHECKOUT_ENABLED: "true"
+      # Fake Stripe TEST settings: API calls go to scripts/fake-stripe.mjs, never to stripe.com.
+      STRIPE_SECRET_KEY: sk_test_ci_fake
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_fake
+      STRIPE_WEBHOOK_SECRET: whsec_ci_fake_secret
+      STRIPE_API_BASE: http://localhost:12111
+      SHOP_CURRENCY: INR
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,6 +36,7 @@ jobs:
       - run: npm run build
       - name: Start the shop (no SMTP / Cloudinary, so nothing is sent or uploaded)
         run: |
+          node scripts/fake-stripe.mjs > fake-stripe.log 2>&1 &
           npx next start -p 3000 > server.log 2>&1 &
           for i in $(seq 1 60); do curl -fs http://localhost:3000/api/health | grep -q '"db":"up"' && exit 0; sleep 2; done
           cat server.log; exit 1

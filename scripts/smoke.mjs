@@ -93,6 +93,30 @@ for (const [label, o] of [["qty -1", { items: [{ id: bookId, qty: -1 }] }], ["qt
 check("stock untouched by rejected orders", (await stockNow()) === 3, String(await stockNow()));
 const good = await order(new Client(rnd()));
 check("normal order accepted, total from the database (₹100 + ₹49 shipping)", good.ok && good.data.total === 149, JSON.stringify(good));
+// --- Stripe Checkout (against scripts/fake-stripe.mjs)
+const STRIPE = (process.env.STRIPE_API_BASE || "http://localhost:12111").replace(/\/$/, "");
+const sessionOf = async (o) => (await fetch(`${STRIPE}/__test/sessions/${o.checkoutUrl.split("/pay/")[1]}`)).json();
+const ss = await sessionOf(good.data);
+check("checkout returns a Stripe payment page URL", /\/pay\/cs_test_/.test(good.data.checkoutUrl ?? ""), good.data.checkoutUrl);
+check("Stripe session: our total, currency, order id, customer email", ss.amount_total === good.data.amounts.total && ss.currency === good.data.currency.toLowerCase() && ss.client_reference_id === good.data.id && ss.metadata.orderId === good.data.id && ss.customer_email === good.data.email, JSON.stringify({ t: ss.amount_total, c: ss.currency }));
+const minsLeft = (ss.expires_at * 1000 - Date.now()) / 60000;
+check("session expires in about 30 minutes, Adaptive Pricing on, returns to the success page / cart", minsLeft > 29 && minsLeft < 32 && ss.adaptive_pricing?.enabled === true && /\/checkout\/success\?id=/.test(ss.success_url) && /\/cart\?cancelled=/.test(ss.cancel_url), `${minsLeft.toFixed(1)} min`);
+const pending = await admin.call("getOrder", good.data.id);
+check("the order stays pending until Stripe confirms payment", pending.ok && pending.data.paymentStatus === "pending" && pending.data.status === "Placed");
+const rid = crypto.randomUUID();
+const rc = new Client(rnd());
+const r1 = await order(rc, { requestId: rid }), r2 = await order(rc, { requestId: rid });
+check("submitting the same checkout again returns the same payment page", r1.ok && r2.ok && r1.data.id === r2.data.id && r1.data.checkoutUrl === r2.data.checkoutUrl);
+await admin.call("patchBook", bookId, { stock: 10 });
+const ac = new Client(rnd());
+const ab = await order(ac, { items: [{ id: bookId, qty: 3 }] });
+check("stock is reserved while the customer pays", ab.ok && (await stockNow()) === 7, String(await stockNow()));
+check("only the browser that placed it can abandon a checkout", (await new Client(rnd()).call("abandonCheckout", ab.data.id)).ok && (await stockNow()) === 7);
+await ac.call("abandonCheckout", ab.data.id);
+const abo = await admin.call("getOrder", ab.data.id);
+check("'back to cart' ends the payment, cancels the order and releases the stock", abo.data?.status === "Cancelled" && abo.data?.paymentStatus === "failed" && (await stockNow()) === 10 && (await sessionOf(ab.data)).status === "expired", JSON.stringify({ s: abo.data?.status, p: abo.data?.paymentStatus, stock: await stockNow() }));
+await admin.call("patchBook", bookId, { stock: 3 });
+
 const claimed = await order(new Client(rnd()), { paymentMethod: "Paid in full" });
 check("order amounts are stored as integer minor units with the shop currency", good.data?.amounts?.total === 14900 && good.data?.amounts?.subtotal === 10000 && good.data?.currency === (process.env.SHOP_CURRENCY || "INR"), JSON.stringify(good.data?.amounts));
 const homeCur = await (await fetch(BASE + "/")).text();

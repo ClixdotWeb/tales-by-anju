@@ -2,12 +2,24 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { abandonCheckout } from "@/lib/actions";
 import { useCartLines, useShop, useHydrated } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { Breadcrumbs, EmptyState, QtyStepper } from "@/components/ui";
 import { FreeShippingBar } from "@/components/CartDrawer";
 import CouponBox from "@/components/cart/CouponBox";
 import { Trash, ChevronLeft, Shield } from "@/components/Icons";
+
+/** Stripe's "back" link lands here with ?cancelled=<order>: end that payment and put the books back on the shelf. */
+function CancelledNotice() {
+  const id = useSearchParams().get("cancelled");
+  const [done, setDone] = useState(false);
+  useEffect(() => { if (id) void abandonCheckout(id).then(() => setDone(true)); }, [id]);
+  if (!id) return null;
+  return <p role="status" className="mt-4 rounded-2xl bg-gold/15 px-4 py-3 text-sm">{done ? "Payment cancelled. Nothing was charged and your cart is still here." : "Cancelling the payment…"}</p>;
+}
 
 export default function CartPage() {
   const { lines, subtotal, discount, count } = useCartLines();
@@ -21,6 +33,7 @@ export default function CartPage() {
   return (
     <div className="container py-8 md:py-12">
       <Breadcrumbs items={[{ href: "/", label: "Home" }, { label: "Cart" }]} />
+      <Suspense fallback={null}><CancelledNotice /></Suspense>
       <h1 className="mt-4 text-4xl font-bold">Your cart {hydrated && count > 0 && <span className="text-xl font-normal text-muted">({count} items)</span>}</h1>
 
       {!hydrated ? (
