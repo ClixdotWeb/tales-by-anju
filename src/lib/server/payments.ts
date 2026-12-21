@@ -4,7 +4,7 @@ import { db } from "./db";
 import * as t from "./schema";
 import { stripe } from "./stripe";
 import { stripeTaxEnabled } from "./stripeConfig";
-import { refundState, sessionPaysOrder } from "./stripeParams";
+import { refundAmount, refundKey, refundState, sessionPaysOrder } from "./stripeParams";
 import { logOrderNote, releaseUnpaidOrder } from "./orders";
 import { toOrder, orderCols } from "./data";
 import { sendMailLater, shopInbox } from "./mail";
@@ -164,3 +164,23 @@ export async function expireOverdueOrders(now = new Date()) {
   }
   return { checked: rows.length, released, paid, failed };
 }
+
+/**
+ * Asks Stripe to refund (part of) an order's payment. The order's payment status changes when Stripe's
+ * charge.refunded webhook arrives; here we only log the request. Idempotent per (order, refunded so far, amount).
+ */
+export async function requestRefund(orderId: string, requested: number | undefined, actor: { type: "admin" | "customer" | "system"; userId?: number | null; email?: string | null }, reason: string) {
+  const [o] = await db().select().from(t.orders).where(eq(t.orders.id, orderId)).limit(1);
+  if (!o) throw new RefundError("That order no longer exists.");
+  const r = refundAmount({ paymentStatus: o.paymentStatus, totalMinor: o.totalMinor, amountRefundedMinor: o.amountRefundedMinor, paymentRef: o.paymentRef }, requested);
+  if ("error" in r) throw new RefundError(r.error);
+  const refund = await stripe().refunds.create(
+    { payment_intent: o.paymentRef!, amount: r.amount, reason: "requested_by_customer", metadata: { orderId, requestedBy: actor.type } },
+    { idempotencyKey: refundKey(orderId, o.amountRefundedMinor, r.amount) }
+  );
+  await logOrderNote(orderId, o.status, `Refund of ${(r.amount / 100).toFixed(2)} ${o.currency} requested (${reason}); Stripe refund ${refund.id}`, actor.type, actor.email ?? null, actor.userId ?? null);
+  return { refundId: refund.id, amount: r.amount, currency: o.currency, full: r.amount === o.totalMinor - o.amountRefundedMinor };
+}
+
+/** A refund that can't be made, with a message that is safe to show. */
+export class RefundError extends Error {}

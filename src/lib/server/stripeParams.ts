@@ -50,3 +50,21 @@ export function refundState(amountRefunded: number, amount: number): "refunded" 
   if (amountRefunded <= 0) return "paid";
   return amountRefunded >= amount ? "refunded" : "partially_refunded";
 }
+
+/**
+ * How much of an order may still be refunded, and whether a requested amount (minor units; undefined = everything left)
+ * is allowed. Returns the amount to refund or a reason why not.
+ */
+export function refundAmount(order: { paymentStatus?: string | null; totalMinor: number; amountRefundedMinor: number; paymentRef?: string | null }, requested?: number): { amount: number } | { error: string } {
+  if (order.paymentStatus !== "paid" && order.paymentStatus !== "partially_refunded") return { error: "Only paid orders can be refunded." };
+  if (!order.paymentRef) return { error: "This order has no Stripe payment to refund." };
+  const left = order.totalMinor - order.amountRefundedMinor;
+  if (left <= 0) return { error: "This order has already been refunded in full." };
+  if (requested === undefined) return { amount: left };
+  if (!Number.isInteger(requested) || requested <= 0) return { error: "Enter an amount above 0." };
+  if (requested > left) return { error: `You can refund at most ${(left / 100).toFixed(2)}.` };
+  return { amount: requested };
+}
+
+/** Idempotency key for a refund: the same request (order, amount refunded so far, amount) never refunds twice. */
+export const refundKey = (orderId: string, alreadyRefunded: number, amount: number) => `refund-${orderId}-${alreadyRefunded}-${amount}`;

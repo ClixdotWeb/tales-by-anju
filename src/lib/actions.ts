@@ -21,6 +21,7 @@ import { sendMailLater, shopInbox } from "./server/mail";
 import { captureError } from "./server/monitoring";
 import { openCheckoutUrl, startCheckout } from "./server/checkout";
 import { releaseUnpaidOrder } from "./server/orders";
+import { RefundError, requestRefund } from "./server/payments";
 import { stripe } from "./server/stripe";
 import { site } from "./site";
 import {
@@ -783,14 +784,16 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
   return act<Order>(async () => {
     const me = await requireAdmin();
     if (!ORDER_STATUSES.includes(status)) throw new UserError("Unknown status.");
-    // Cancelling an unpaid order: close its Stripe payment page first, so the customer can't pay for a cancelled order.
     if (status === "Cancelled") {
-      const [cur] = await db().select({ status: t.orders.status, sid: t.orders.stripeSessionId }).from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
+      const [cur] = await db().select({ status: t.orders.status, sid: t.orders.stripeSessionId, pay: t.orders.paymentStatus }).from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
+      // Cancelling an unpaid order: close its Stripe payment page first, so the customer can't pay for a cancelled order.
       if (cur?.status === "Placed" && cur.sid) {
         const s = await stripe().checkout.sessions.retrieve(cur.sid).catch(() => null);
         if (s?.status === "complete") throw new UserError("This order has just been paid. Refresh the page; it will show as Confirmed.");
         if (s?.status === "open") await stripe().checkout.sessions.expire(cur.sid).catch(() => {});
       }
+      // Cancelling a paid order refunds what is left of it first (the admin confirms this in the dashboard).
+      if (cur && cur.status !== "Cancelled" && canTransition(cur.status, "Cancelled") && isPaidState(cur.pay)) await refundOrThrow(String(id), undefined, { type: "admin", userId: me.id, email: me.email }, "order cancelled by the shop");
     }
     const { prev, next } = await db().transaction(async (tx) => {
       const [o] = await tx.select().from(t.orders).where(eq(t.orders.id, String(id))).for("update").limit(1);
@@ -831,6 +834,29 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
       refresh();
     }
     return toOrder(next);
+  });
+}
+
+async function refundOrThrow(orderId: string, amount: number | undefined, actor: Parameters<typeof requestRefund>[2], reason: string) {
+  try {
+    return await requestRefund(orderId, amount, actor, reason);
+  } catch (e) {
+    if (e instanceof RefundError) throw new UserError(e.message);
+    console.error("[refund]", (e as Error).message);
+    captureError(e, { kind: "refund" });
+    throw new UserError("Stripe couldn't make the refund just now. Nothing was changed; please try again.");
+  }
+}
+
+/**
+ * Admin refund: the full remaining amount, or part of it (amount in MINOR units). The order shows as refunded once
+ * Stripe confirms it (charge.refunded webhook), which also emails the customer.
+ */
+export async function refundOrder(id: string, amountMinor?: number) {
+  return act(async () => {
+    const me = await requireAdmin();
+    const r = await refundOrThrow(String(id), amountMinor === undefined || amountMinor === null ? undefined : Number(amountMinor), { type: "admin", userId: me.id, email: me.email }, amountMinor ? "partial refund by the shop" : "full refund by the shop");
+    return { amount: r.amount, currency: r.currency, full: r.full };
   });
 }
 

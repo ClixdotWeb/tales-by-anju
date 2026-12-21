@@ -6,10 +6,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
-import { formatPrice } from "@/lib/currency";
-import { orderHistory } from "@/lib/actions";
-import { ORDER_TRANSITIONS } from "@/lib/shop";
-import type { Book, OrderStatus, StockStatus } from "@/lib/types";
+import { formatMinor, formatPrice } from "@/lib/currency";
+import { orderHistory, refundOrder } from "@/lib/actions";
+import { ORDER_TRANSITIONS, isPaidState } from "@/lib/shop";
+import type { Book, Order, OrderStatus, StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
 import Overview, { CalendarIcon, DAY, fmtDate, ranges, type Period } from "@/components/admin/Overview";
 import Select from "@/components/Select";
@@ -26,6 +26,26 @@ const STOCK_OPTIONS = [{ value: "in_stock", label: "In stock" }, { value: "preor
 /** The current status plus the moves allowed from it (see ORDER_TRANSITIONS). */
 const statusOptions = (s: OrderStatus) => [s, ...ORDER_TRANSITIONS[s]].map((v) => ({ value: v, label: v === "Confirmed" && s === "Cancelled" ? "Reinstate (Confirmed)" : s === "Placed" && v === "Placed" ? "Awaiting payment" : v }));
 type HistoryRow = { from: string | null; to: string; by: string; note: string | null; at: string };
+
+/** Full or partial refund through Stripe. The order updates when Stripe confirms (webhook); we reload after a moment. */
+function RefundButton({ o }: { o: Order }) {
+  const loadPrivate = useData((s) => s.loadPrivate);
+  const toast = useUI((s) => s.toast);
+  const left = (o.totalMinor ?? 0) - (o.amountRefundedMinor ?? 0);
+  if (!isPaidState(o.paymentStatus) || left <= 0) return null;
+  const go = async () => {
+    const input = prompt(`Refund how much of order ${o.id}? (${o.currency}, at most ${(left / 100).toFixed(2)}; leave as is for everything left)`, (left / 100).toFixed(2));
+    if (input === null) return;
+    const minor = Math.round(Number(input.replace(",", ".")) * 100);
+    if (!Number.isFinite(minor) || minor <= 0) return toast("Enter an amount above 0.", { tone: "error" });
+    if (!confirm(`Refund ${formatMinor(minor, o.currency)} to the customer now?`)) return;
+    const r = await refundOrder(o.id, minor === left ? undefined : minor);
+    if (!r.ok) return toast(r.error, { tone: "error" });
+    toast(`Refund of ${formatMinor(r.data.amount, r.data.currency)} sent to Stripe. The order updates when Stripe confirms.`);
+    setTimeout(() => void loadPrivate(), 4000);
+  };
+  return <button type="button" onClick={go} className="mr-3 mt-1 text-xs font-semibold text-[#7A2E2E] underline">Refund</button>;
+}
 
 function OrderHistory({ id }: { id: string }) {
   const [rows, setRows] = useState<HistoryRow[] | null>(null);
@@ -130,8 +150,14 @@ function OrdersTab() {
                   buttonClassName={clsx("!rounded-full font-semibold", o.status === "Cancelled" ? "!border-[#B23A3A] text-[#7A2E2E]" : o.status === "Delivered" ? "!border-[#2F6B3A] text-[#2F6B3A]" : "!border-gold")}
                   value={o.status}
                   options={statusOptions(o.status)}
-                  onChange={(v) => { if (v !== o.status) void setStatus(o.id, v as OrderStatus); }}
+                  onChange={(v) => {
+                    if (v === o.status) return;
+                    const left = (o.totalMinor ?? 0) - (o.amountRefundedMinor ?? 0);
+                    if (v === "Cancelled" && isPaidState(o.paymentStatus) && !confirm(`Cancel order ${o.id} and refund ${formatMinor(left, o.currency)} to the customer? This can't be undone.`)) return;
+                    void setStatus(o.id, v as OrderStatus);
+                  }}
                 />
+                <RefundButton o={o} />
                 <OrderHistory id={o.id} />
               </td>
             </tr>

@@ -170,6 +170,25 @@ const p2 = (await admin.call("getOrder", po2.id)).data;
 await webhook("charge.dispute.created", { id: `dp_${run}`, object: "dispute", payment_intent: p2.paymentRef, amount: p2.totalMinor, currency: p2.currency.toLowerCase(), reason: "fraudulent", status: "needs_response" });
 const disputed = (await admin.call("getOrder", po2.id)).data;
 check("charge.dispute.created → order flagged", disputed.disputeStatus === "needs_response" && /Chargeback/.test(disputed.paymentFlag ?? ""));
+// --- refunds (admin, through Stripe; status follows Stripe's webhook)
+const refundsFor = async (pi) => (await (await fetch(`${STRIPE_API}/__test/refunds`)).json()).data.filter((r) => r.payment_intent === pi);
+const ro = (await order(new Client(rnd()))).data; await pay(ro);
+const rp = (await admin.call("getOrder", ro.id)).data;
+check("guests can't refund", !(await new Client(rnd()).call("refundOrder", ro.id, 100)).ok);
+check("can't refund more than was paid", /at most/.test((await admin.call("refundOrder", ro.id, rp.totalMinor + 1)).error ?? ""));
+check("unpaid orders can't be refunded", /Only paid/.test((await admin.call("refundOrder", (await order(new Client(rnd()))).data.id)).error ?? ""));
+const pr1 = await admin.call("refundOrder", ro.id, 300), pr2 = await admin.call("refundOrder", ro.id, 300);
+check("partial refund goes to Stripe once, even if clicked twice", pr1.ok && pr2.ok && (await refundsFor(rp.paymentRef)).length === 1 && (await refundsFor(rp.paymentRef))[0].amount === 300, JSON.stringify(await refundsFor(rp.paymentRef)));
+check("the refund request is logged on the order", ((await admin.call("orderHistory", ro.id)).data ?? []).some((h) => /Refund of 3\.00/.test(h.note ?? "")));
+await webhook("charge.refunded", { id: `ch_r${run}`, object: "charge", payment_intent: rp.paymentRef, amount: rp.totalMinor, amount_refunded: 300, currency: rp.currency.toLowerCase() });
+check("…and the status follows Stripe's webhook", (await admin.call("getOrder", ro.id)).data.paymentStatus === "partially_refunded");
+await admin.call("patchBook", bookId, { stock: 20 });
+const co = (await order(new Client(rnd()), { items: [{ id: bookId, qty: 2 }] })).data; await pay(co);
+const coPaid = (await admin.call("getOrder", co.id)).data, stockBeforeCancel = await stockNow();
+const cancelPaid = await admin.call("setOrderStatus", co.id, "Cancelled");
+const coRefunds = await refundsFor(coPaid.paymentRef);
+check("cancelling a paid order refunds it in full and restocks", cancelPaid.ok && cancelPaid.data.status === "Cancelled" && coRefunds.length === 1 && coRefunds[0].amount === coPaid.totalMinor && (await stockNow()) === stockBeforeCancel + 2, JSON.stringify({ ok: cancelPaid.ok, e: cancelPaid.error, refunds: coRefunds.length }));
+
 check("cleanup job refuses without the cron secret", (await fetch(`${BASE}/api/cron/expire-orders`, { method: "POST" })).status === 401);
 await admin.call("patchBook", bookId, { stock: 3 });
 

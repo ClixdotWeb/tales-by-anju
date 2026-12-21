@@ -47,3 +47,19 @@ test("refund status from the charge", () => {
   assert.equal(refundState(400, 1000), "partially_refunded");
   assert.equal(refundState(1000, 1000), "refunded");
 });
+
+import { refundAmount, refundKey } from "./stripeParams.ts";
+test("refund amounts: only paid orders, never more than what is left", () => {
+  const paid = { paymentStatus: "paid", totalMinor: 2000, amountRefundedMinor: 0, paymentRef: "pi_1" };
+  assert.deepEqual(refundAmount(paid), { amount: 2000 });
+  assert.deepEqual(refundAmount(paid, 500), { amount: 500 });
+  assert.match((refundAmount(paid, 2001) as { error: string }).error, /at most 20\.00/);
+  assert.match((refundAmount(paid, 0) as { error: string }).error, /above 0/);
+  assert.match((refundAmount(paid, 1.5) as { error: string }).error, /above 0/);
+  assert.deepEqual(refundAmount({ ...paid, paymentStatus: "partially_refunded", amountRefundedMinor: 1500 }), { amount: 500 });
+  assert.match((refundAmount({ ...paid, paymentStatus: "refunded", amountRefundedMinor: 2000 }) as { error: string }).error, /Only paid/);
+  assert.match((refundAmount({ ...paid, paymentStatus: "pending" }) as { error: string }).error, /Only paid/);
+  assert.match((refundAmount({ ...paid, paymentRef: null }) as { error: string }).error, /no Stripe payment/);
+  assert.equal(refundKey("TBA-1", 0, 500), refundKey("TBA-1", 0, 500));
+  assert.notEqual(refundKey("TBA-1", 0, 500), refundKey("TBA-1", 500, 500));
+});
