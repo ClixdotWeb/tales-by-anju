@@ -8,8 +8,11 @@ import { books, categories, sessions, settings, users } from "./schema";
 import { seedBooks, seedCategories } from "../seed";
 import { DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING } from "../shop";
 import { hashPassword } from "./password";
+import { seedDemoAllowed } from "./seedPolicy";
 
-/** Runs on server start: applies migrations, fills an empty shop and makes sure an admin exists. */
+const seedReason = () => (process.env.NODE_ENV !== "production" ? `NODE_ENV=${process.env.NODE_ENV ?? "unset"}` : "SEED_DEMO=true");
+
+/** Runs on server start: applies migrations, fills an empty development shop and makes sure an admin exists. */
 export async function migrateAndSeed() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set.");
@@ -28,24 +31,35 @@ export async function migrateAndSeed() {
 async function run(d: ReturnType<typeof drizzle<typeof schema>>) {
   await migrate(d, { migrationsFolder: path.join(process.cwd(), "drizzle") });
 
+  // Demo data (books, categories, sample coupons) only goes into development databases, or production when
+  // SEED_DEMO=true is set on purpose. A live shop whose tables are empty stays empty instead of filling with demo books.
+  const demo = seedDemoAllowed();
   const [{ n: bookCount }] = await d.select({ n: count() }).from(books);
   if (bookCount === 0) {
-    await d.insert(books).values(seedBooks.map((b, i) => ({ id: b.id, slug: b.slug, data: b, position: i })));
-    console.log(`[db] seeded ${seedBooks.length} books`);
+    if (demo) {
+      await d.insert(books).values(seedBooks.map((b, i) => ({ id: b.id, slug: b.slug, data: b, position: i })));
+      console.warn(`[seed] DEMO DATA: added ${seedBooks.length} demo books (${seedReason()}).`);
+    } else console.warn("[seed] The books table is empty. Not adding demo books in production (set SEED_DEMO=true to do that on purpose).");
   }
   const [{ n: catCount }] = await d.select({ n: count() }).from(categories);
   if (catCount === 0) {
-    await d.insert(categories).values(seedCategories.map((c, i) => ({ slug: c.slug, data: c, position: i })));
-    console.log(`[db] seeded ${seedCategories.length} categories`);
+    if (demo) {
+      await d.insert(categories).values(seedCategories.map((c, i) => ({ slug: c.slug, data: c, position: i })));
+      console.warn(`[seed] DEMO DATA: added ${seedCategories.length} demo categories (${seedReason()}).`);
+    } else console.warn("[seed] The categories table is empty. Not adding demo categories in production (set SEED_DEMO=true to do that on purpose).");
   }
-  await d
+  // Shipping rates and page text are settings the shop needs to work, so they are always filled in when missing.
+  // The sample coupons (TALES10, WELCOME50, FREESHIP) are demo data: production starts with none.
+  const inserted = await d
     .insert(settings)
     .values([
-      { key: "coupons", value: DEFAULT_COUPONS },
+      { key: "coupons", value: demo ? DEFAULT_COUPONS : [] },
       { key: "shipping", value: DEFAULT_SHIPPING },
       { key: "content", value: DEFAULT_CONTENT },
     ])
-    .onConflictDoNothing();
+    .onConflictDoNothing()
+    .returning({ key: settings.key });
+  if (inserted.length) console.warn(`[seed] Added default settings: ${inserted.map((r) => r.key).join(", ")}${inserted.some((r) => r.key === "coupons") ? (demo ? " (with demo coupons)" : " (no coupons)") : ""}.`);
 
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
