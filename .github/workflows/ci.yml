@@ -19,6 +19,7 @@ jobs:
       ADMIN_EMAIL: ci-admin@example.com
       ADMIN_PASSWORD: ci-admin-password-1
       NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      CHECKOUT_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

@@ -11,7 +11,7 @@ import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "./server/db";
 import * as t from "./server/schema";
 import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
-import { cleanPaymentMethod, randomId } from "./payment";
+import { AWAITING_PAYMENT, checkoutEnabled, randomId } from "./payment";
 import { hashPassword, verifyPassword } from "./server/password";
 import { STORE_TAG, getSetting, loadAdminState, loadCustomerState, type AdminState } from "./server/data";
 import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
@@ -226,7 +226,6 @@ export type PlaceOrderInput = {
   coupon: string | null;
   country: string;
   shipMethod: string;
-  paymentMethod: string;
   address: Omit<Address, "id">;
   notes?: string;
   /** Made once per checkout page; sending the same order twice returns the first one instead of creating a second. */
@@ -238,14 +237,14 @@ export type PlaceOrderInput = {
 /** Creates the order with prices, discounts, shipping and stock all checked against the database. */
 export async function placeOrder(input: PlaceOrderInput) {
   return act<Order>(async () => {
+    // Checked here as well as on the page, so a hand-made request can't place orders while checkout is off.
+    if (!checkoutEnabled()) throw new UserError("Online ordering isn't open yet. Please order on WhatsApp or by email.");
     const e = email(input.email);
     await rateLimit(`order:${e}`, 20, 60 * 60_000);
     const want = new Map<string, number>();
     for (const it of Array.isArray(input.items) ? input.items : []) want.set(String(it.id), (want.get(String(it.id)) ?? 0) + int(it.qty, "Quantity", 1, 99));
     if (!want.size) throw new UserError("Your cart is empty.");
 
-    const paymentMethod = cleanPaymentMethod(input.paymentMethod);
-    if (!paymentMethod) throw new UserError("Please choose one of the available payment methods.");
     const requestId = typeof input.requestId === "string" && /^[A-Za-z0-9-]{16,64}$/.test(input.requestId) ? input.requestId : undefined;
     const findByRequest = async () => {
       if (!requestId) return null;
@@ -297,7 +296,8 @@ export async function placeOrder(input: PlaceOrderInput) {
         subtotal, discount, shipping,
         total: Math.max(0, subtotal - discount + shipping),
         currency: "INR",
-        paymentMethod,
+        // No gateway yet: the browser can't claim a payment, so every order waits for one.
+        paymentMethod: AWAITING_PAYMENT,
         shippingMethod: allDigital ? "Digital delivery" : `${method.label} (${method.eta})`,
         address,
         status: "Placed",

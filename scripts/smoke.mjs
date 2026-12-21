@@ -5,6 +5,9 @@
  *   npm run build && npm start            (in another terminal; with SMTP and Cloudinary unset)
  *   ADMIN_EMAIL=... ADMIN_PASSWORD=... npm run test:smoke
  *
+ * The server must run with CHECKOUT_ENABLED=true (orders are refused otherwise). With CHECKOUT_DISABLED_CHECK=1
+ * it instead only checks that a server started WITHOUT that flag refuses orders.
+ *
  * Env:  BASE_URL (default http://localhost:3000)   ADMIN_EMAIL / ADMIN_PASSWORD   DATABASE_URL (optional: also
  *       checks email verification and deletes the test rows afterwards)   ALLOW_REMOTE=1 to run against a non-local site.
  * It creates throw-away data (a "SMOKE" book and smoke+...@example.com customers). Only run it against a test database.
@@ -50,6 +53,17 @@ check("unknown book shows the not-found page and is noindex", nf.status === 404 
 const health = await (await fetch(BASE + "/api/health")).json();
 check("health endpoint says ok", health.status === "ok" && health.db === "up", JSON.stringify(health));
 
+// --- checkout switched off (server started without CHECKOUT_ENABLED=true)
+if (process.env.CHECKOUT_DISABLED_CHECK === "1") {
+  const r = await new Client(rnd()).call("placeOrder", { email: `smoke+off${run}@example.com`, items: [{ id: "b1", qty: 1 }], coupon: null, country: "India", shipMethod: "std", address: addr });
+  check("orders are refused on the server while checkout is off", !r.ok && /isn't open/.test(r.error ?? ""), JSON.stringify(r));
+  const page = await (await fetch(BASE + "/checkout")).text();
+  check("checkout page shows the 'coming soon' message with WhatsApp", /Online payment coming soon/.test(page) && /wa\.me\//.test(page));
+  check("no card-number field on the checkout page", !/cc-number/.test(page));
+  console.log(failed ? `\n${failed} check(s) FAILED` : "\nAll checks passed");
+  process.exit(failed ? 1 : 0);
+}
+
 // --- guests can't use admin actions
 const guest = new Client(rnd());
 for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]], ["saveCoupon", [{ code: "SMOKE1", label: "x", type: "pct", value: 10, active: true }]], ["setOrderStatus", ["TBA-X", "Cancelled"]], ["setContent", [{ announcements: ["x"], heroTitle: "x", heroSubtitle: "x" }]]])
@@ -61,15 +75,17 @@ check("admin can log in", (await admin.call("login", { email: ADMIN_EMAIL, passw
 const nb = await admin.call("addBook", { id: "x", slug: "smoke-" + run, title: "SMOKE " + run, titleEn: "SMOKE " + run, author: "Smoke", authorSlug: "smoke", category: "novels", description: "x", price: 100, stock: 3, status: "in_stock", format: "Paperback", language: "English", cover: "/covers/placeholder.svg", rating: 0, reviewCount: 0, sold: 0, tags: [], isNew: false, signed: false });
 check("admin can add a book", nb.ok, nb.error);
 const bookId = nb.data?.id;
-const order = (c, o = {}) => c.call("placeOrder", { email: `smoke+${run}@example.com`, items: [{ id: bookId, qty: 1 }], coupon: null, country: "India", shipMethod: "std", paymentMethod: "Card (test)", address: addr, ...o });
+const order = (c, o = {}) => c.call("placeOrder", { email: `smoke+${run}@example.com`, items: [{ id: bookId, qty: 1 }], coupon: null, country: "India", shipMethod: "std", address: addr, ...o });
 const stockNow = async () => (await admin.call("patchBook", bookId, {})).data?.stock;
 
 // --- validation
-for (const [label, o] of [["qty -1", { items: [{ id: bookId, qty: -1 }] }], ["qty 0.4", { items: [{ id: bookId, qty: 0.4 }] }], ["qty 1e9", { items: [{ id: bookId, qty: 1e9 }] }], ["unknown book", { items: [{ id: "nope", qty: 1 }] }], ["payment 'COD'", { paymentMethod: "COD" }], ["payment 'Paid'", { paymentMethod: "Paid in full" }]])
+for (const [label, o] of [["qty -1", { items: [{ id: bookId, qty: -1 }] }], ["qty 0.4", { items: [{ id: bookId, qty: 0.4 }] }], ["qty 1e9", { items: [{ id: bookId, qty: 1e9 }] }], ["unknown book", { items: [{ id: "nope", qty: 1 }] }]])
   check(`order rejected: ${label}`, !(await order(new Client(rnd()), o)).ok);
 check("stock untouched by rejected orders", (await stockNow()) === 3, String(await stockNow()));
 const good = await order(new Client(rnd()));
 check("normal order accepted, total from the database (₹100 + ₹49 shipping)", good.ok && good.data.total === 149, JSON.stringify(good));
+const claimed = await order(new Client(rnd()), { paymentMethod: "Paid in full" });
+check("the browser can't claim a payment: order waits for payment", claimed.ok && claimed.data.paymentMethod === "Awaiting payment", JSON.stringify(claimed.data?.paymentMethod));
 await admin.call("patchBook", bookId, { stock: 3 });
 
 // --- no overselling under parallel orders

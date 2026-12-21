@@ -1,14 +1,12 @@
 /**
- * Payment labels the server will record on an order. Until a real gateway is connected (see AUDIT_REPORT.md §6)
- * only the test labels the checkout page produces are accepted, so a hand-made request can't invent a method
- * such as "COD" or "Paid in full". Replace with the gateway's verified payment id once Razorpay is wired in.
+ * No payment gateway is connected yet (the market and currency decision is still open), so the server
+ * never trusts a payment label from the browser: every order is recorded as awaiting payment, and online
+ * checkout stays switched off unless CHECKOUT_ENABLED=true (meant for test environments until a gateway exists).
  */
-const ALLOWED = /^(Card \(test\)|UPI \(test\)( [\w.@-]{2,60})?|Razorpay \((test|mock)\))$/;
+export const AWAITING_PAYMENT = "Awaiting payment";
 
-export function cleanPaymentMethod(v: unknown): string | null {
-  const s = typeof v === "string" ? v.trim() : "";
-  return ALLOWED.test(s) ? s : null;
-}
+/** CHECKOUT_ENABLED is read on the server at request time. Anything but "true" means off. */
+export const checkoutEnabled = (env: Record<string, string | undefined> = process.env) => env.CHECKOUT_ENABLED === "true";
 
 /** Order / request ids: a readable prefix plus 8 random characters (no 0/O/1/I), so they can't be guessed or collide. */
 const ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";

@@ -5,8 +5,6 @@ import { Logo } from "./Logo";
 import NewsletterForm from "./Newsletter";
 import { Facebook, Instagram, Mail, Phone, WhatsApp, Youtube } from "./Icons";
 
-const PAYMENTS = ["VISA", "Mastercard", "RuPay", "UPI", "Razorpay"];
-
 export default function Footer() {
   const h = "mb-4 font-serif text-lg font-semibold text-cream";
   const a = "text-sm text-cream/70 transition hover:text-gold-light";
@@ -71,11 +69,6 @@ export default function Footer() {
       <div className="border-t border-white/10">
         <div className="container flex flex-col items-center justify-between gap-4 pb-24 pt-6 md:flex-row md:pb-6 md:!pr-24">
           <p className="text-xs text-cream/60">© {new Date().getFullYear()} Tales by Anju. All rights reserved.</p>
-          <ul className="flex flex-wrap justify-center gap-2" aria-label="Accepted payment methods">
-            {PAYMENTS.map((p) => (
-              <li key={p} className="rounded-md bg-white/10 px-2.5 py-1 text-[10px] font-bold tracking-wider text-cream/80">{p}</li>
-            ))}
-          </ul>
         </div>
       </div>
     </footer>
