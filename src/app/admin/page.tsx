@@ -9,8 +9,8 @@ import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatMinor, formatPrice } from "@/lib/currency";
 import { orderHistory, refundOrder } from "@/lib/actions";
 import OrderDocuments from "@/components/OrderDocuments";
-import { ORDER_TRANSITIONS, isPaidState } from "@/lib/shop";
-import type { Book, Order, OrderStatus, StockStatus } from "@/lib/types";
+import { ORDER_FLOW, ORDER_TRANSITIONS, filterOrders, isPaidState, type OrderFilter } from "@/lib/shop";
+import { PAYMENT_STATUSES, type Book, type Order, type OrderStatus, type StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
 import Overview, { CalendarIcon, DAY, fmtDate, ranges, type Period } from "@/components/admin/Overview";
 import Select from "@/components/Select";
@@ -124,11 +124,32 @@ function BooksTab({ onAdd }: { onAdd: () => void }) {
   );
 }
 
+/** The payment in the Stripe dashboard (test or live, from the publishable key's mode). */
+const stripePaymentUrl = (pi: string) => `https://dashboard.stripe.com/${process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY?.startsWith("pk_live_") ? "" : "test/"}payments/${encodeURIComponent(pi)}`;
+
 function OrdersTab() {
-  const orders = useData((s) => s.orders);
+  const allOrders = useData((s) => s.orders);
   const setStatus = useData((s) => s.setOrderStatus);
-  if (!orders.length) return <p className="card p-8 text-center text-muted">No orders yet. They appear here as soon as a customer checks out.</p>;
+  const [f, setF] = useState<OrderFilter>({});
+  const orders = filterOrders(allOrders, f);
+  if (!allOrders.length) return <p className="card p-8 text-center text-muted">No orders yet. They appear here as soon as a customer checks out.</p>;
+  const sel = "input !py-2 text-sm";
   return (
+    <div className="space-y-3">
+    <div className="card flex flex-wrap items-end gap-3 p-4" role="search" aria-label="Filter orders">
+      <div className="min-w-[12rem] flex-1"><label htmlFor="of-q" className="label">Search</label><input id="of-q" value={f.q ?? ""} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Order id, email or name" className={sel} /></div>
+      <div><label htmlFor="of-s" className="label">Order status</label>
+        <select id="of-s" value={f.status ?? ""} onChange={(e) => setF({ ...f, status: e.target.value || undefined })} className={sel}>
+          <option value="">All</option>{[...ORDER_FLOW, "Cancelled"].map((s) => <option key={s}>{s}</option>)}
+        </select></div>
+      <div><label htmlFor="of-p" className="label">Payment</label>
+        <select id="of-p" value={f.payment ?? ""} onChange={(e) => setF({ ...f, payment: e.target.value || undefined })} className={sel}>
+          <option value="">All</option>{PAYMENT_STATUSES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}
+        </select></div>
+      <div><label htmlFor="of-from" className="label">From</label><input id="of-from" type="date" value={f.from ?? ""} onChange={(e) => setF({ ...f, from: e.target.value || undefined })} className={sel} /></div>
+      <div><label htmlFor="of-to" className="label">To</label><input id="of-to" type="date" value={f.to ?? ""} onChange={(e) => setF({ ...f, to: e.target.value || undefined })} className={sel} /></div>
+      <p className="text-xs text-muted">{orders.length} of {allOrders.length}{(f.q || f.status || f.payment || f.from || f.to) && <button type="button" onClick={() => setF({})} className="ml-2 font-semibold underline">Clear</button>}</p>
+    </div>
     <div className="card overflow-x-auto">
       <table className="w-full min-w-[760px] text-sm">
         <thead className="bg-page/60 text-left text-xs uppercase tracking-wider text-muted"><tr><th className="p-3">Order</th><th className="p-3">Customer</th><th className="p-3">Items</th><th className="p-3">Total</th><th className="p-3">Payment</th><th className="p-3">Status</th></tr></thead>
@@ -141,6 +162,7 @@ function OrdersTab() {
               <td className="p-3 font-semibold">{formatPrice(o.total)}</td>
               <td className="p-3 text-xs">
                 {o.paymentStatus === "paid" ? "Paid" : o.paymentStatus === "pending" ? "Awaiting payment" : (o.paymentStatus ?? "").replace("_", " ")}
+                {o.paymentRef?.startsWith("pi_") && <a href={stripePaymentUrl(o.paymentRef)} target="_blank" rel="noopener noreferrer" className="mt-1 block font-semibold underline">View in Stripe</a>}
                 {o.paymentFlag && <span className="mt-1 block max-w-[16rem] font-semibold text-[#7A2E2E]">⚠ {o.paymentFlag}</span>}
               </td>
               <td className="p-3">
@@ -166,6 +188,8 @@ function OrdersTab() {
           ))}
         </tbody>
       </table>
+      {!orders.length && <p className="p-6 text-center text-muted">No orders match these filters.</p>}
+    </div>
     </div>
   );
 }

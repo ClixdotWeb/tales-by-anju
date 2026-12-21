@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -112,4 +112,27 @@ test("order amounts are integer minor units computed from catalogue prices", () 
   assert.equal(shipCoupon.amounts.shipping, 0);
   assert.equal(shipCoupon.shippingBeforeCoupon, 4900);
   assert.equal(couponDiscountMinor(flat, 3000), 3000, "flat discount never exceeds the subtotal");
+});
+
+test("revenue is paid money minus refunds, per currency", () => {
+  const orders = [
+    { status: "Delivered", paymentStatus: "paid", total: 10, totalMinor: 1000, amountRefundedMinor: 0, currency: "GBP" },
+    { status: "Delivered", paymentStatus: "partially_refunded", total: 20, totalMinor: 2000, amountRefundedMinor: 500, currency: "GBP" },
+    { status: "Cancelled", paymentStatus: "refunded", total: 30, totalMinor: 3000, amountRefundedMinor: 3000, currency: "GBP" },
+    { status: "Placed", paymentStatus: "pending", total: 40, totalMinor: 4000, currency: "GBP" },
+    { status: "Confirmed", paymentStatus: "paid", total: 50, totalMinor: 5000, currency: "EUR" },
+  ];
+  assert.equal(netMinor(orders[1]), 1500);
+  assert.equal(netMinor(orders[2]), 0);
+  assert.deepEqual(revenueByCurrency(orders), { GBP: { netMinor: 2500, orders: 2, refundedMinor: 500 }, EUR: { netMinor: 5000, orders: 1, refundedMinor: 0 } });
+});
+test("admin order filters", () => {
+  const mk = (id: string, email: string, status: string, paymentStatus: string, createdAt: string) => ({ id, email, status, paymentStatus, createdAt, address: { name: "Meera" } });
+  const list = [mk("TBA-AAA", "a@x.com", "Confirmed", "paid", "2027-01-05T10:00:00Z"), mk("TBA-BBB", "b@x.com", "Placed", "pending", "2027-01-10T10:00:00Z")];
+  assert.deepEqual(filterOrders(list, { q: "bbb" }).map((o) => o.id), ["TBA-BBB"]);
+  assert.deepEqual(filterOrders(list, { q: "A@X" }).map((o) => o.id), ["TBA-AAA"]);
+  assert.deepEqual(filterOrders(list, { payment: "pending" }).map((o) => o.id), ["TBA-BBB"]);
+  assert.deepEqual(filterOrders(list, { status: "Confirmed" }).map((o) => o.id), ["TBA-AAA"]);
+  assert.deepEqual(filterOrders(list, { from: "2027-01-06" }).map((o) => o.id), ["TBA-BBB"]);
+  assert.deepEqual(filterOrders(list, { to: "2027-01-05" }).map((o) => o.id), ["TBA-AAA"]);
 });

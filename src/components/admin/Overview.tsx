@@ -4,9 +4,9 @@ import Image from "next/image";
 import { useMemo, useState } from "react";
 import clsx from "clsx";
 import { useCatalog, useData } from "@/lib/store";
-import { formatPrice } from "@/lib/currency";
+import { formatPrice, shopCurrency } from "@/lib/currency";
 import type { Order } from "@/lib/types";
-import { countsAsRevenue } from "@/lib/shop";
+import { countsAsRevenue, netMinor } from "@/lib/shop";
 import { ChevronLeft, ChevronRight } from "@/components/Icons";
 
 /* ---------- small icons used only here ---------- */
@@ -43,7 +43,7 @@ const compact = (n: number) => (n >= 1e5 ? `${+(n / 1e5).toFixed(1)}L` : n >= 1e
 /** Bars for the revenue chart: last 7 days (Day/Week), last 6 months (Month), last 5 years (Year). */
 function revenueBars(orders: Order[], p: Period) {
   const now = new Date();
-  const sum = (a: Date, b: Date) => orders.filter((o) => live(o) && inRange(o.createdAt, [a, b])).reduce((s, o) => s + o.total, 0);
+  const sum = (a: Date, b: Date) => orders.filter((o) => live(o) && o.currency === shopCurrency() && inRange(o.createdAt, [a, b])).reduce((s, o) => s + netMinor(o) / 100, 0);
   if (p === "Day" || p === "Week")
     return Array.from({ length: 7 }, (_, i) => { const a = new Date(+startOfDay(now) - (6 - i) * DAY); return { label: a.toLocaleDateString("en-GB", { weekday: "short" }), value: sum(a, new Date(+a + DAY)) }; });
   if (p === "Month")
@@ -178,7 +178,8 @@ export default function Overview({ go, period }: { go: Go; period: Period }) {
 
   const stats = useMemo(() => {
     const { cur, prev } = ranges(period);
-    const rev = (r: readonly [Date, Date]) => orders.filter((o) => live(o) && inRange(o.createdAt, r)).reduce((s, o) => s + o.total, 0);
+    // Net of refunds, in the shop currency.
+    const rev = (r: readonly [Date, Date]) => orders.filter((o) => live(o) && o.currency === shopCurrency() && inRange(o.createdAt, r)).reduce((s, o) => s + netMinor(o) / 100, 0);
     const cnt = (r: readonly [Date, Date]) => orders.filter((o) => inRange(o.createdAt, r)).length;
     const units = (r: readonly [Date, Date]) => orders.filter((o) => live(o) && inRange(o.createdAt, r)).reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
     const cust = (r: readonly [Date, Date]) => customers.filter((c) => inRange(c.createdAt, r)).length;

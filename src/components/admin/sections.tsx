@@ -10,8 +10,8 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
-import { ORDER_FLOW, SHIP_SCOPES, countsAsRevenue, normalizeCoupon, type ShipScope } from "@/lib/shop";
-import { currencySymbol, formatPrice } from "@/lib/currency";
+import { ORDER_FLOW, SHIP_SCOPES, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
+import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
 import { Stars } from "../ui";
@@ -75,14 +75,14 @@ export function PaymentsSection() {
     if (p === "failed") return { t: "Failed", tone: "red" as const };
     return o.status === "Cancelled" ? { t: "Cancelled, unpaid", tone: "grey" as const } : { t: "Awaiting payment", tone: "amber" as const };
   };
-  const received = orders.filter(countsAsRevenue).reduce((s, o) => s + o.total, 0);
+  const received = orders.filter((o) => o.currency === shopCurrency()).reduce((s, o) => s + netMinor(o) / 100, 0);
   const due = orders.filter((o) => o.status !== "Cancelled" && (o.paymentStatus ?? "pending") === "pending").reduce((s, o) => s + o.total, 0);
 
   if (!orders.length) return <Empty>No payments yet. They appear here when customers place orders.</Empty>;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Received (paid)" value={formatPrice(received)} />
+        <Stat label="Received, net of refunds" value={formatPrice(received)} />
         <Stat label="Awaiting payment" value={formatPrice(due)} note="not counted as revenue" />
       </div>
       <Table head={["Order", "Date", "Customer", "Method", "Amount", "Payment"]}>
@@ -487,7 +487,10 @@ export function ReportsSection() {
   const cats = useCategories();
   // Revenue, order count and sales use paid orders only; "Orders by status" shows every order.
   const live = orders.filter(countsAsRevenue);
-  const revenue = live.reduce((s, o) => s + o.total, 0);
+  // Paid money minus refunds, per currency the orders were charged in (the main figures use the shop currency).
+  const perCurrency = revenueByCurrency(orders);
+  const main = perCurrency[shopCurrency()] ?? { netMinor: 0, orders: 0, refundedMinor: 0 };
+  const revenue = main.netMinor / 100;
   const units = live.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
   const byStatus = [...ORDER_FLOW, "Cancelled"].map((st) => [st, orders.filter((o) => o.status === st).length] as [string, number]);
   const byCat = new Map<string, number>(); const byBook = new Map<string, number>();
@@ -501,11 +504,18 @@ export function ReportsSection() {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Revenue" value={formatPrice(revenue)} />
+        <Stat label="Revenue (net of refunds)" value={formatPrice(revenue)} note={main.refundedMinor ? `${formatMinor(main.refundedMinor, shopCurrency())} refunded` : undefined} />
         <Stat label="Paid orders" value={live.length} note={`${orders.length - live.length} unpaid or cancelled`} />
-        <Stat label="Average order" value={formatPrice(live.length ? Math.round(revenue / live.length) : 0)} />
+        <Stat label="Average order" value={formatPrice(main.orders ? Math.round((revenue / main.orders) * 100) / 100 : 0)} />
         <Stat label="Books sold" value={units} />
       </div>
+      {Object.keys(perCurrency).length > 1 && (
+        <Table head={["Currency", "Paid orders", "Refunded", "Net revenue"]} min={480}>
+          {Object.entries(perCurrency).map(([c, r]) => (
+            <tr key={c}><td className="p-3 font-semibold">{c}</td><td className="p-3">{r.orders}</td><td className="p-3">{formatMinor(r.refundedMinor, c)}</td><td className="p-3 font-semibold">{formatMinor(r.netMinor, c)}</td></tr>
+          ))}
+        </Table>
+      )}
       {!orders.length && <Empty>Reports fill in as orders come in.</Empty>}
       {orders.length > 0 && (
         <div className="grid gap-4 lg:grid-cols-3">

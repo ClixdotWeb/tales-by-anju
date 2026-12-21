@@ -220,6 +220,35 @@ export function countsAsRevenue(o: { status: string; paymentStatus?: string }) {
   return o.status !== "Cancelled" && (o.paymentStatus === "paid" || o.paymentStatus === "partially_refunded");
 }
 
+type MoneyOrder = { status: string; paymentStatus?: string; total: number; totalMinor?: number; amountRefundedMinor?: number; currency: string };
+/** What an order brought in, in minor units: paid amount minus refunds (0 unless it counts as revenue). */
+export function netMinor(o: MoneyOrder) {
+  if (!countsAsRevenue(o)) return 0;
+  return Math.max(0, (o.totalMinor ?? Math.round(o.total * 100)) - (o.amountRefundedMinor ?? 0));
+}
+/** Net revenue and paid-order count per currency (orders keep the currency they were charged in). */
+export function revenueByCurrency(orders: MoneyOrder[]) {
+  const m: Record<string, { netMinor: number; orders: number; refundedMinor: number }> = {};
+  for (const o of orders) {
+    if (!countsAsRevenue(o)) continue;
+    const r = (m[o.currency] ??= { netMinor: 0, orders: 0, refundedMinor: 0 });
+    r.netMinor += netMinor(o); r.orders++; r.refundedMinor += o.amountRefundedMinor ?? 0;
+  }
+  return m;
+}
+
+/** Admin order list filters. Dates are YYYY-MM-DD (inclusive); `q` matches order id, email or name. */
+export type OrderFilter = { q?: string; status?: string; payment?: string; from?: string; to?: string };
+export function filterOrders<T extends { id: string; email: string; status: string; paymentStatus?: string; createdAt: string; address: { name: string } }>(orders: T[], f: OrderFilter): T[] {
+  const q = f.q?.trim().toLowerCase();
+  return orders.filter((o) =>
+    (!q || o.id.toLowerCase().includes(q) || o.email.toLowerCase().includes(q) || o.address.name.toLowerCase().includes(q)) &&
+    (!f.status || o.status === f.status) &&
+    (!f.payment || (o.paymentStatus ?? "pending") === f.payment) &&
+    (!f.from || o.createdAt.slice(0, 10) >= f.from) &&
+    (!f.to || o.createdAt.slice(0, 10) <= f.to));
+}
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;
