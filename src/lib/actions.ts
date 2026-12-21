@@ -17,6 +17,7 @@ import { MAX_PASSWORD, MIN_PASSWORD, minPasswordFor } from "./passwordRules";
 import { STORE_TAG, couponUses, getSetting, loadAdminState, loadCoupons, loadCustomerState, orderCols, toOrder, type AdminState } from "./server/data";
 import { deleteImage, ownedUpload, storeImage } from "./server/uploads";
 import { sendMailLater, shopInbox } from "./server/mail";
+import { captureError } from "./server/monitoring";
 import {
   enquiryCustomerEmail, enquiryShopEmail, orderEmail, orderShopEmail, prebookCustomerEmail, prebookShopEmail,
   prebookStatusEmail, resetEmail, returnEmail, returnShopEmail, verifyEmail, welcomeEmail,
@@ -37,6 +38,7 @@ async function act<T>(fn: () => Promise<T>): Promise<Result<T>> {
   } catch (e) {
     if (e instanceof UserError) return { ok: false, error: e.message };
     console.error("[action]", e);
+    captureError(e, { kind: "server-action" }); // only when SENTRY_DSN is set
     return { ok: false, error: "Something went wrong. Please try again." };
   }
 }

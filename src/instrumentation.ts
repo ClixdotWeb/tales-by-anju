@@ -1,7 +1,11 @@
+import type { Instrumentation } from "next";
+
 /** Next.js calls this once when the server starts. */
 export async function register() {
   // Written as an `if` block (not an early return) so the edge build drops the Node-only import.
   if (process.env.NEXT_RUNTIME === "nodejs") {
+    // Error tracking first, so start-up problems are reported too (does nothing without SENTRY_DSN).
+    await (await import("./lib/server/monitoring")).sentry();
     if (process.env.NODE_ENV === "production") {
       // Say loudly, in the Coolify log, about settings that would make a live shop quietly misbehave.
       const missing: string[] = [];
@@ -42,3 +46,11 @@ export async function register() {
     await attempt();
   }
 }
+
+/** Errors from rendering pages and route handlers (server actions report theirs in act()). Sentry only, when enabled. */
+export const onRequestError: Instrumentation.onRequestError = async (...args) => {
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.SENTRY_DSN) {
+    const S = await (await import("./lib/server/monitoring")).sentry();
+    S?.captureRequestError(...args);
+  }
+};
