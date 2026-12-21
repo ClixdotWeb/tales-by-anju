@@ -345,7 +345,7 @@ export async function syncCart(local: { id: string; qty: number }[]) {
     const me = await requireUser();
     const [row] = await db().select({ items: t.carts.items }).from(t.carts).where(eq(t.carts.userId, me.id)).limit(1);
     const merged = await liveCart(mergeCarts(row?.items ?? [], Array.isArray(local) ? local : []));
-    await db().insert(t.carts).values({ userId: me.id, items: merged, updatedAt: new Date() }).onConflictDoUpdate({ target: t.carts.userId, set: { items: merged, updatedAt: new Date() } });
+    await db().insert(t.carts).values({ userId: me.id, items: merged, updatedAt: new Date() }).onConflictDoUpdate({ target: t.carts.userId, set: { items: merged, updatedAt: new Date(), remindedAt: null } });
     return merged;
   });
 }
@@ -357,7 +357,7 @@ export async function saveCart(items: { id: string; qty: number }[]) {
     if (!me) return null;
     await rateLimit("cart", 300, 15 * 60_000);
     const clean = mergeCarts([], Array.isArray(items) ? items : []);
-    await db().insert(t.carts).values({ userId: me.id, items: clean, updatedAt: new Date() }).onConflictDoUpdate({ target: t.carts.userId, set: { items: clean, updatedAt: new Date() } });
+    await db().insert(t.carts).values({ userId: me.id, items: clean, updatedAt: new Date() }).onConflictDoUpdate({ target: t.carts.userId, set: { items: clean, updatedAt: new Date(), remindedAt: null } });
     return null;
   });
 }

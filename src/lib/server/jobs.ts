@@ -1,10 +1,10 @@
-import { and, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db } from "./db";
 import * as t from "./schema";
 import { orderCols, toOrder } from "./data";
 import { sendMailLater } from "./mail";
-import { reviewRequestEmail } from "./emailTemplates";
-import { reviewRequestDays } from "../shop";
+import { cartReminderEmail, reviewRequestEmail } from "./emailTemplates";
+import { cartReminderDue, reviewRequestDays } from "../shop";
 import { site } from "../site";
 
 /**
@@ -35,3 +35,45 @@ export async function sendReviewRequests(now = new Date()) {
   return { due: due.length, sent };
 }
 
+
+/** Unsubscribe link for marketing mail (token checked by /unsubscribe and /api/unsubscribe). */
+export const unsubscribeUrl = (email: string, token: string) => `${site.url}/unsubscribe?e=${encodeURIComponent(email)}&t=${encodeURIComponent(token)}`;
+
+/**
+ * Abandoned carts: signed-in customers who agreed to marketing email (newsletter, not unsubscribed), whose cart has
+ * books, hasn't changed for 24 h (and is under a week old) and who haven't ordered since. One email per cart change.
+ */
+export async function sendCartReminders(now = new Date()) {
+  const rows = await db().execute<{ user_id: number; email: string; name: string; items: { id: string; qty: number }[]; updated_at: Date; token: string }>(sql`
+    select c.user_id, u.email, u.name, c.items, c.updated_at, s.unsubscribe_token as token
+    from ${t.carts} c
+    join ${t.users} u on u.id = c.user_id
+    join ${t.subscribers} s on s.email = u.email and s.unsubscribed_at is null
+    where c.reminded_at is null and jsonb_array_length(c.items) > 0
+      and c.updated_at < ${new Date(now.getTime() - 24 * 3_600_000).toISOString()}::timestamptz and c.updated_at > ${new Date(now.getTime() - 7 * 86_400_000).toISOString()}::timestamptz
+      and not exists (select 1 from ${t.orders} o where o.email = u.email and o.created_at > c.updated_at)
+    limit 200`);
+  let sent = 0;
+  for (const r of rows) {
+    if (!cartReminderDue({ updatedAt: new Date(r.updated_at), remindedAt: null, lines: r.items.length, consent: true, orderedSince: false }, now)) continue;
+    const [claimed] = await db().update(t.carts).set({ remindedAt: now })
+      .where(and(eq(t.carts.userId, r.user_id), isNull(t.carts.remindedAt))).returning({ userId: t.carts.userId });
+    if (!claimed) continue;
+    const ids = r.items.map((i) => i.id);
+    const books = ids.length ? await db().select({ id: t.books.id, data: t.books.data }).from(t.books).where(and(inArray(t.books.id, ids), eq(t.books.deleted, false))) : [];
+    const items = r.items.map((i) => ({ title: books.find((b) => b.id === i.id)?.data.titleEn ?? books.find((b) => b.id === i.id)?.data.title, qty: i.qty }))
+      .filter((i): i is { title: string; qty: number } => !!i.title);
+    if (!items.length) continue;
+    const unsub = unsubscribeUrl(r.email, r.token);
+    sendMailLater({ to: r.email, ...cartReminderEmail(r.name, items, `${site.url}/cart`, unsub), unsubscribeUrl: unsub });
+    sent++;
+  }
+  return { candidates: rows.length, sent };
+}
+
+/** Marks a subscriber unsubscribed if the token matches. Always answers the same, so it can't be used to probe emails. */
+export async function unsubscribe(email: string, token: string) {
+  if (!email || !token) return;
+  await db().update(t.subscribers).set({ unsubscribedAt: new Date() })
+    .where(and(eq(t.subscribers.email, email.trim().toLowerCase()), eq(t.subscribers.unsubscribeToken, token), isNull(t.subscribers.unsubscribedAt)));
+}

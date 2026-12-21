@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, trackingUrl, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, cartReminderDue, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -198,4 +198,16 @@ test("merging carts on login: union, larger quantity, capped", () => {
   assert.deepEqual(mergeCarts([{ id: "a", qty: 2 }], [{ id: "a", qty: 2 }]), [{ id: "a", qty: 2 }], "logging in again doesn't double");
   assert.deepEqual(mergeCarts([], [{ id: "a", qty: 500 }, { id: "", qty: 1 }]), [{ id: "a", qty: 99 }]);
   assert.equal(mergeCarts([], Array.from({ length: 80 }, (_, i) => ({ id: `b${i}`, qty: 1 }))).length, 50);
+});
+
+test("abandoned cart reminder: once, after 24 h, only with consent", () => {
+  const now = new Date("2027-01-10T12:00:00Z");
+  const base = { updatedAt: new Date("2027-01-09T11:00:00Z"), remindedAt: null, lines: 2, consent: true, orderedSince: false };
+  assert.equal(cartReminderDue(base, now), true);
+  assert.equal(cartReminderDue({ ...base, updatedAt: new Date("2027-01-09T13:00:00Z") }, now), false, "under 24 h");
+  assert.equal(cartReminderDue({ ...base, consent: false }, now), false);
+  assert.equal(cartReminderDue({ ...base, remindedAt: new Date() }, now), false, "only once");
+  assert.equal(cartReminderDue({ ...base, lines: 0 }, now), false);
+  assert.equal(cartReminderDue({ ...base, orderedSince: true }, now), false);
+  assert.equal(cartReminderDue({ ...base, updatedAt: new Date("2027-01-01T00:00:00Z") }, now), false, "too old");
 });

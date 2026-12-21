@@ -60,6 +60,8 @@ export const subscribers = pgTable("subscribers", {
   source: text("source").notNull(),
   createdAt: created(),
   unsubscribedAt: timestamp("unsubscribed_at", { withTimezone: true }),
+  /** Secret in every marketing email's unsubscribe link. */
+  unsubscribeToken: text("unsubscribe_token").notNull().default(sql`gen_random_uuid()::text`),
 });
 
 /** Login sessions. `id` is the SHA-256 of the cookie token, so a leaked database can't be used to log in. */
@@ -258,4 +260,6 @@ export const carts = pgTable("carts", {
   userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
   items: jsonb("items").$type<{ id: string; qty: number }[]>().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  /** When the one "you left something in your cart" email went out; cleared when the cart changes. */
+  remindedAt: timestamp("reminded_at", { withTimezone: true }),
 });

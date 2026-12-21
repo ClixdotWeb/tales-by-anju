@@ -380,6 +380,12 @@ export function mergeCarts(server: { id: string; qty: number }[], local: { id: s
   return [...out].slice(0, maxLines).map(([id, qty]) => ({ id, qty }));
 }
 
+/** Abandoned cart: one reminder, 24 h after the last change (but not for carts older than a week). */
+export function cartReminderDue(c: { updatedAt: Date; remindedAt: Date | null; lines: number; consent: boolean; orderedSince: boolean }, now = new Date()) {
+  const age = now.getTime() - c.updatedAt.getTime();
+  return c.consent && !c.remindedAt && c.lines > 0 && !c.orderedSince && age >= 24 * 3_600_000 && age <= 7 * 86_400_000;
+}
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;

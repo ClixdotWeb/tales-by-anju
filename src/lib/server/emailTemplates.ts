@@ -567,3 +567,21 @@ export function reviewRequestEmail(o: Order, books: { title: string; url: string
   });
   return { subject, html, text: `${subject}\n\n${intro}\n\n${books.map((b) => `Review “${b.title}”: ${b.url}`).join("\n")}\n\n${textFooter()}` };
 }
+
+/* ================= Abandoned cart ================= */
+export function cartReminderEmail(name: string, items: { title: string; qty: number }[], cartUrl: string, unsubscribeUrl: string): Email {
+  const subject = "You left some books in your cart";
+  const intro = "Your cart is saved and the books are waiting for you. If you have any questions about them, just reply to this email.";
+  const list = items.map((i) => `${i.title}${i.qty > 1 ? ` × ${i.qty}` : ""}`);
+  const html = layout({
+    subject,
+    preview: list.slice(0, 2).join(", "),
+    sections: [
+      heading("Your cart", `Still thinking it over, ${firstName(name)}?`, esc(intro)),
+      paragraph(list.map(esc).join("<br>")),
+      `<div style="padding-top:8px;">${button(cartUrl, "Go to my cart")}</div>`,
+      paragraph(`<span style="font-size:12px;color:${C.muted};">You're getting this because you signed up for news from Tales by Anju. <a href="${esc(unsubscribeUrl)}" style="color:${C.muted};">Unsubscribe</a>.</span>`),
+    ],
+  });
+  return { subject, html, text: `Still thinking it over, ${firstName(name)}?\n\n${intro}\n\n${list.join("\n")}\n\nGo to my cart: ${cartUrl}\n\nUnsubscribe: ${unsubscribeUrl}\n\n${textFooter()}` };
+}

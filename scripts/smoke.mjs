@@ -493,6 +493,28 @@ if (DATABASE_URL) {
     check("review request sent once for an order delivered 6 days ago", first.sent >= 1 && !!at && String(at) === String(at2) && second.sent === 0, JSON.stringify({ first, second }));
   }
 
+  // --- abandoned cart: one reminder after 24 h, only with marketing consent; unsubscribe link works
+  if (process.env.CRON_SECRET) {
+    const cartEmail = `smoke+cart${run}@example.com`, noConsentEmail = `smoke+nocart${run}@example.com`;
+    for (const [em, consent] of [[cartEmail, true], [noConsentEmail, false]]) {
+      const c = new Client(rnd());
+      await c.call("register", { name: "Cart Reader", email: em, password: "smoke-pass-1" });
+      if (consent) await c.call("subscribeNewsletter", { email: em, source: "footer" });
+      await c.call("saveCart", [{ id: bookId, qty: 1 }]);
+    }
+    await sql`update carts set updated_at = now() - interval '25 hours' where user_id in (select id from users where email in (${cartEmail}, ${noConsentEmail}))`;
+    const cartCron = () => fetch(`${BASE}/api/cron/abandoned-carts`, { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }).then((r) => r.json());
+    const c1 = await cartCron(), c2 = await cartCron();
+    const reminded = await sql`select u.email, c.reminded_at from carts c join users u on u.id = c.user_id where u.email in (${cartEmail}, ${noConsentEmail})`;
+    const at = (em) => reminded.find((r) => r.email === em)?.reminded_at;
+    check("abandoned cart: one reminder for the customer who agreed to emails, none for the other", c1.sent >= 1 && !!at(cartEmail) && !at(noConsentEmail) && c2.sent === 0, JSON.stringify({ c1, c2 }));
+    const [{ token }] = await sql`select unsubscribe_token as token from subscribers where email = ${cartEmail}`;
+    check("unsubscribe needs the right token", (await fetch(`${BASE}/api/unsubscribe?e=${encodeURIComponent(cartEmail)}&t=wrong`, { method: "POST" })).ok && (await sql`select unsubscribed_at from subscribers where email = ${cartEmail}`)[0].unsubscribed_at === null);
+    await fetch(`${BASE}/api/unsubscribe?e=${encodeURIComponent(cartEmail)}&t=${token}`, { method: "POST", body: "List-Unsubscribe=One-Click" });
+    check("one-click unsubscribe works", (await sql`select unsubscribed_at from subscribers where email = ${cartEmail}`)[0].unsubscribed_at !== null);
+    check("the unsubscribe page shows a button", /Stop news and reminders/.test(await (await fetch(`${BASE}/unsubscribe?e=x%40y.z&t=abc`)).text()));
+  }
+
   // --- customer cancels from My Orders (before packing): paid → full refund; stock back
   await admin.call("patchBook", bookId, { stock: 20 });
   const cpaid = (await order(new Client(rnd()), { email: buyerEmail, items: [{ id: bookId, qty: 2 }] })).data; await pay(cpaid);
