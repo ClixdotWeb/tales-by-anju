@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, trackingUrl, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -191,4 +191,11 @@ test("returns: window from delivery, steps in order", () => {
   assert.deepEqual(RETURN_TRANSITIONS.Requested, ["Approved", "Rejected"]);
   assert.deepEqual(RETURN_TRANSITIONS.Approved, ["Received"]);
   assert.deepEqual(RETURN_TRANSITIONS.Rejected, []);
+});
+
+test("merging carts on login: union, larger quantity, capped", () => {
+  assert.deepEqual(mergeCarts([{ id: "a", qty: 2 }, { id: "b", qty: 1 }], [{ id: "b", qty: 3 }, { id: "c", qty: 1 }]), [{ id: "a", qty: 2 }, { id: "b", qty: 3 }, { id: "c", qty: 1 }]);
+  assert.deepEqual(mergeCarts([{ id: "a", qty: 2 }], [{ id: "a", qty: 2 }]), [{ id: "a", qty: 2 }], "logging in again doesn't double");
+  assert.deepEqual(mergeCarts([], [{ id: "a", qty: 500 }, { id: "", qty: 1 }]), [{ id: "a", qty: 99 }]);
+  assert.equal(mergeCarts([], Array.from({ length: 80 }, (_, i) => ({ id: `b${i}`, qty: 1 }))).length, 50);
 });

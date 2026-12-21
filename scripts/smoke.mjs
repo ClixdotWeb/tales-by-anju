@@ -445,6 +445,21 @@ if (DATABASE_URL) {
   check("refunding a return goes through Stripe and marks it refunded", rr.ok && rr.data.status === "Refunded" && rr.data.refundMinor === 2000 && (await refundsFor(boRow.paymentRef)).some((x) => x.amount === 2000), JSON.stringify(rr.error ?? rr.data));
   check("each return step is on the order history", ((await admin.call("orderHistory", bo.data.id)).data ?? []).filter((h) => /Return RET-/.test(h.note ?? "") || /return RET-/.test(h.note ?? "")).length >= 3);
 
+  // --- address book and cart saved in the account
+  const a1 = await buyer.call("saveAddress", addr);
+  check("saved addresses live in the account", a1.ok && a1.data.length === 1 && a1.data[0].line1 === addr.line1);
+  const a2 = await buyer.call("saveAddress", { ...addr, city: "Thrissur", id: a1.data[0].id });
+  check("…can be edited", a2.ok && a2.data[0].city === "Thrissur");
+  await atk.call("deleteAddress", a1.data[0].id);
+  check("another account can't delete them", (await buyer.call("loadMine")).data.addresses.length === 1);
+  check("guests have no address book", !(await new Client(rnd()).call("saveAddress", addr)).ok);
+  await buyer.call("saveCart", [{ id: bookId, qty: 2 }]);
+  const otherDevice = new Client(rnd());
+  await otherDevice.call("login", { email: buyerEmail, password: "smoke-pass-1" });
+  const merged = await otherDevice.call("syncCart", [{ id: bookId, qty: 1 }, { id: "no-such-book", qty: 1 }]);
+  check("cart follows the customer: merged on login, larger quantity kept, unknown books dropped", merged.ok && merged.data.length === 1 && merged.data[0].id === bookId && merged.data[0].qty === 2, JSON.stringify(merged.data ?? merged.error));
+  check("deleting an address", (await buyer.call("deleteAddress", a1.data[0].id)).data?.length === 0);
+
   // --- review request email: once per order, REVIEW_REQUEST_DAYS after delivery
   if (process.env.CRON_SECRET) {
     await sql`update orders set delivered_at = now() - interval '6 days', review_requested_at = null where id = ${bo.data.id}`;

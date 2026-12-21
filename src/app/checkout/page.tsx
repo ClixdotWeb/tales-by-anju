@@ -27,8 +27,11 @@ export default function CheckoutPage() {
   const { lines, subtotal, discount, coupon } = useCartLines();
   const user = useData((s) => s.user);
   const shippingRates = useData((s) => s.shipping);
-  const addresses = useShop((s) => s.addresses);
-  const saveAddress = useShop((s) => s.saveAddress);
+  const addresses = useData((s) => s.addresses);
+  const saveAddress = useData((s) => s.saveAddress);
+  const privateLoaded = useData((s) => s.privateLoaded);
+  const loadPrivate = useData((s) => s.loadPrivate);
+  useEffect(() => { if (user && !privateLoaded) void loadPrivate(); }, [user, privateLoaded, loadPrivate]);
   const placeOrder = useData((s) => s.placeOrder);
   const clearCart = useShop((s) => s.clearCart);
   const note = useShop((s) => s.orderNote);
@@ -42,11 +45,12 @@ export default function CheckoutPage() {
   const [ship, setShip] = useState("std");
   const [busy, setBusy] = useState(false);
 
+  // Prefill from the account (first saved address) once it has loaded; never overwrite what the customer typed.
   useEffect(() => {
     if (!hydrated) return;
     const a = addresses[0];
     setF((s) => ({ ...s, email: s.email || user?.email || "", name: s.name || a?.name || user?.name || "", ...(a && !s.line1 ? { phone: a.phone, line1: a.line1, line2: a.line2 ?? "", city: a.city, state: a.state, postcode: a.postcode, country: a.country } : {}) }));
-  }, [hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hydrated, addresses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const grams = lines.reduce((g, l) => g + bookWeight(l.book) * l.qty, 0);
   const methods = useMemo(() => shippingMethods(f.country, subtotal - discount, shippingRates, grams), [shippingRates, f.country, subtotal, discount, grams]);
@@ -84,7 +88,7 @@ export default function CheckoutPage() {
     if (!validate()) return;
     setBusy(true);
     const address = { name: f.name, phone: f.phone, line1: f.line1, line2: f.line2, city: f.city, state: f.state, postcode: f.postcode, country: f.country };
-    if (f.save && user && !allDigital && !addresses.some((a) => a.line1 === f.line1 && a.postcode === f.postcode)) saveAddress(address);
+    if (f.save && user && !allDigital && !addresses.some((a) => a.line1 === f.line1 && a.postcode === f.postcode)) void saveAddress(address);
     // The server re-checks prices, stock, coupon and shipping, and saves the order.
     const res = await placeOrder({
       email: f.email,

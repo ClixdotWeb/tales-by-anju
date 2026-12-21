@@ -161,9 +161,10 @@ function OrderCard({ o }: { o: Order }) {
 const EMPTY: Omit<Address, "id"> = { name: "", phone: "", line1: "", line2: "", city: "", state: "", postcode: "", country: "India" };
 
 function Addresses() {
-  const addresses = useShop((s) => s.addresses);
-  const save = useShop((s) => s.saveAddress);
-  const del = useShop((s) => s.deleteAddress);
+  // Saved in the account (server), so they're there on every device.
+  const addresses = useData((s) => s.addresses);
+  const save = useData((s) => s.saveAddress);
+  const del = useData((s) => s.deleteAddress);
   const [edit, setEdit] = useState<(Omit<Address, "id"> & { id?: string }) | null>(null);
   const [err, setErr] = useState("");
 
@@ -188,7 +189,7 @@ function Addresses() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!edit.name || !edit.line1 || !edit.city || !edit.postcode || !edit.phone) return setErr("Please fill in name, phone, address, city and postcode.");
-            save(edit); setEdit(null); setErr("");
+            void save(edit).then((ok) => { if (ok) { setEdit(null); setErr(""); } });
           }}
         >
           <h3 className="text-xl font-bold sm:col-span-2">{edit.id ? "Edit address" : "New address"}</h3>

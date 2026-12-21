@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import type { Book, Category, InvoiceData, Order, OrderStatus, PaymentStatus } from "../types";
+import type { Address, Book, Category, InvoiceData, Order, OrderStatus, PaymentStatus } from "../types";
 import type { Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ReviewStatus } from "../shop";
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -239,4 +239,23 @@ export const invoices = pgTable(
 export const invoiceCounters = pgTable("invoice_counters", {
   key: text("key").primaryKey(),
   last: integer("last").notNull().default(0),
+});
+
+/** Saved delivery addresses of signed-in customers (guests type theirs at checkout). */
+export const addresses = pgTable(
+  "addresses",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    data: jsonb("data").$type<Omit<Address, "id">>().notNull(),
+    createdAt: created(),
+  },
+  (t) => [index("addresses_user_idx").on(t.userId)]
+);
+
+/** The cart of a signed-in customer, so it follows them between devices. Guests keep theirs in the browser only. */
+export const carts = pgTable("carts", {
+  userId: integer("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  items: jsonb("items").$type<{ id: string; qty: number }[]>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

@@ -32,7 +32,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_REVIEW_PHOTOS, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_REVIEW_PHOTOS, mergeCarts, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -220,8 +220,9 @@ export async function loadMine() {
   return act(async () => {
     const me = await requireUser();
     // Orders are matched by email address, so an account only sees them once it has proved the address is its own.
-    if (!me.verified) return { orders: [], returns: [] };
-    return loadCustomerState(me.email);
+    // Saved addresses belong to the account (not the email), so they show even before the email is confirmed.
+    if (!me.verified) return { orders: [], returns: [], addresses: await listAddresses(me.id) };
+    return loadCustomerState(me.email, me.id);
   });
 }
 
@@ -234,6 +235,77 @@ export async function getOrder(id: string) {
     const justPlaced = (await cookies()).get("tba_last_order")?.value === row.id;
     if (!justPlaced && me?.role !== "admin" && !(me?.verified && me.email === row.email)) return null;
     return toOrder(row);
+  });
+}
+
+/* ================= Address book & cart (signed-in customers) ================= */
+function cleanAddress(a: Partial<Omit<Address, "id">> | null | undefined): Omit<Address, "id"> {
+  const x = a ?? {};
+  return {
+    name: str(x.name, "Name", { min: 2, max: 100 }), phone: str(x.phone, "Phone", { min: 8, max: 20 }),
+    line1: str(x.line1, "Address", { max: 200 }), line2: str(x.line2, "Address line 2", { max: 200 }),
+    city: str(x.city, "City", { max: 100 }), state: str(x.state, "State", { max: 100 }),
+    postcode: str(x.postcode, "Postcode", { max: 20 }), country: str(x.country, "Country", { min: 2, max: 60 }),
+  };
+}
+const listAddresses = async (userId: number): Promise<Address[]> =>
+  (await db().select().from(t.addresses).where(eq(t.addresses.userId, userId)).orderBy(asc(t.addresses.id))).map((r) => ({ ...r.data, id: String(r.id) }));
+
+/** Adds or updates (with id) one of the customer's saved addresses. At most 10. */
+export async function saveAddress(input: Omit<Address, "id"> & { id?: string }) {
+  return act<Address[]>(async () => {
+    const me = await requireUser();
+    const data = cleanAddress(input);
+    if (data.line1.length < 4) throw new UserError("Please enter the street address.");
+    if (input.id) {
+      const r = await db().update(t.addresses).set({ data }).where(and(eq(t.addresses.id, Number(input.id) || 0), eq(t.addresses.userId, me.id))).returning({ id: t.addresses.id });
+      if (!r.length) throw new UserError("That address no longer exists.");
+    } else {
+      const have = await listAddresses(me.id);
+      if (have.some((x) => x.line1 === data.line1 && x.postcode === data.postcode)) return have;
+      if (have.length >= 10) throw new UserError("You can save up to 10 addresses. Delete one first.");
+      await db().insert(t.addresses).values({ userId: me.id, data });
+    }
+    return listAddresses(me.id);
+  });
+}
+
+export async function deleteAddress(id: string) {
+  return act<Address[]>(async () => {
+    const me = await requireUser();
+    await db().delete(t.addresses).where(and(eq(t.addresses.id, Number(id) || 0), eq(t.addresses.userId, me.id)));
+    return listAddresses(me.id);
+  });
+}
+
+/** Cart lines that still point at books in the shop. */
+async function liveCart(items: { id: string; qty: number }[]) {
+  const ids = items.map((i) => i.id);
+  if (!ids.length) return [];
+  const live = new Set((await db().select({ id: t.books.id }).from(t.books).where(and(inArray(t.books.id, ids), eq(t.books.deleted, false)))).map((r) => r.id));
+  return items.filter((i) => live.has(i.id));
+}
+
+/** On login (and page load while signed in): merges this browser's cart with the saved one and returns the result. */
+export async function syncCart(local: { id: string; qty: number }[]) {
+  return act<{ id: string; qty: number }[]>(async () => {
+    const me = await requireUser();
+    const [row] = await db().select({ items: t.carts.items }).from(t.carts).where(eq(t.carts.userId, me.id)).limit(1);
+    const merged = await liveCart(mergeCarts(row?.items ?? [], Array.isArray(local) ? local : []));
+    await db().insert(t.carts).values({ userId: me.id, items: merged, updatedAt: new Date() }).onConflictDoUpdate({ target: t.carts.userId, set: { items: merged, updatedAt: new Date() } });
+    return merged;
+  });
+}
+
+/** Saves the signed-in customer's cart as it is now (called after each change). */
+export async function saveCart(items: { id: string; qty: number }[]) {
+  return act(async () => {
+    const me = await getCurrentUser();
+    if (!me) return null;
+    await rateLimit("cart", 300, 15 * 60_000);
+    const clean = mergeCarts([], Array.isArray(items) ? items : []);
+    await db().insert(t.carts).values({ userId: me.id, items: clean, updatedAt: new Date() }).onConflictDoUpdate({ target: t.carts.userId, set: { items: clean, updatedAt: new Date() } });
+    return null;
   });
 }
 
@@ -302,13 +374,7 @@ export async function placeOrder(input: PlaceOrderInput) {
     };
     const again = await findByRequest();
     if (again) return resume(again);
-    const a = input.address ?? ({} as PlaceOrderInput["address"]);
-    const address = {
-      name: str(a.name, "Name", { min: 2, max: 100 }), phone: str(a.phone, "Phone", { min: 8, max: 20 }),
-      line1: str(a.line1, "Address", { max: 200 }), line2: str(a.line2, "Address line 2", { max: 200 }),
-      city: str(a.city, "City", { max: 100 }), state: str(a.state, "State", { max: 100 }),
-      postcode: str(a.postcode, "Postcode", { max: 20 }), country: str(a.country, "Country", { min: 2, max: 60 }),
-    };
+    const address = cleanAddress(input.address);
     const [coupons, rates] = await Promise.all([loadCoupons(), getSetting<unknown>("shipping", DEFAULT_SHIPPING).then(normalizeShipping)]);
     const couponCode = input.coupon ? String(input.coupon).trim().toUpperCase().slice(0, 30) : null;
     const me = await getCurrentUser();

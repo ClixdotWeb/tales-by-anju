@@ -6,6 +6,7 @@ import { useShop, useHydrated } from "@/lib/store";
 import SmoothScroll from "./SmoothScroll";
 import HideOnAdmin from "./HideOnAdmin";
 import Toaster from "./Toaster";
+import AccountSync from "./AccountSync";
 import QuickView from "./QuickView";
 import CartDrawer from "./CartDrawer";
 import SearchOverlay from "./SearchOverlay";
@@ -29,6 +30,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
       <QuickView />
       <SearchOverlay />
       <Toaster />
+      <AccountSync />
     </MotionConfig>
   );
 }

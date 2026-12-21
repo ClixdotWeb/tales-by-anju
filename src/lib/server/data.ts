@@ -167,13 +167,14 @@ export async function loadAdminState(): Promise<AdminState> {
   };
 }
 
-export async function loadCustomerState(email: string) {
+export async function loadCustomerState(email: string, userId?: number) {
   const d = db();
-  const [orders, returns] = await Promise.all([
+  const [orders, returns, addresses] = await Promise.all([
     d.select(orderCols).from(t.orders).where(eq(t.orders.email, email)).orderBy(desc(t.orders.createdAt)),
     d.select({ data: t.returns.data }).from(t.returns).where(eq(t.returns.email, email)).orderBy(desc(t.returns.createdAt)),
+    userId ? d.select().from(t.addresses).where(eq(t.addresses.userId, userId)).orderBy(asc(t.addresses.id)) : Promise.resolve([]),
   ]);
-  return { orders: orders.map(toOrder), returns: returns.map((r) => r.data) };
+  return { orders: orders.map(toOrder), returns: returns.map((r) => r.data), addresses: addresses.map((r) => ({ ...r.data, id: String(r.id) })) };
 }
 
 export async function booksByIds(ids: string[]) {

@@ -11,7 +11,7 @@ import { createStore, useStore, type StoreApi } from "zustand";
 import * as api from "./actions";
 import type { Result } from "./actions";
 import type { Snapshot } from "./server/data";
-import type { Book, Category, Order, OrderStatus, User } from "./types";
+import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import type { Coupon, Customer, Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ReviewStatus, ShippingRates, SiteContent } from "./shop";
 import { useUI } from "./store";
 import { setClientCurrency } from "./currency";
@@ -19,6 +19,10 @@ import { setClientCurrency } from "./currency";
 export type InitialData = Snapshot & { user: User | null };
 
 export interface DataState extends InitialData {
+  /** Signed-in customer: saved delivery addresses (from the account). */
+  addresses: Address[];
+  saveAddress: (a: Omit<Address, "id"> & { id?: string }) => Promise<boolean>;
+  deleteAddress: (id: string) => Promise<boolean>;
   /** Admin: every order. Customer: their own orders. */
   orders: Order[];
   returns: ReturnRequest[];
@@ -81,6 +85,7 @@ const createDataStore = (init: InitialData) =>
     });
     return {
       ...init,
+      addresses: [],
       orders: [],
       returns: [],
       enquiries: [],
@@ -106,7 +111,7 @@ const createDataStore = (init: InitialData) =>
       },
       logout: async () => {
         await api.logout();
-        set({ user: null, orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], couponUses: {}, allReviews: [], privateLoaded: false });
+        set({ user: null, addresses: [], orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], couponUses: {}, allReviews: [], privateLoaded: false });
       },
       updateAccount: async (patch) => {
         const r = await api.updateAccount(patch);
@@ -151,6 +156,18 @@ const createDataStore = (init: InitialData) =>
       // New reviews wait for the admin, so they are not added to the public list here.
       addReview: async (rev) => ok(await api.addReview(rev)),
       addEnquiry: async (e) => ok(await api.addEnquiry(e)),
+      saveAddress: async (a) => {
+        const r = await api.saveAddress(a);
+        if (!ok(r)) return false;
+        set({ addresses: r.data });
+        return true;
+      },
+      deleteAddress: async (id) => {
+        const r = await api.deleteAddress(id);
+        if (!ok(r)) return false;
+        set({ addresses: r.data });
+        return true;
+      },
       requestReturn: async (orderId, reason, photos) => {
         const r = await api.requestReturn({ orderId, reason, photos });
         if (!ok(r)) return false;

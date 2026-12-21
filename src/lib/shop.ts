@@ -367,6 +367,19 @@ export function trackingUrl(carrier: string, number: string, custom?: string | n
   }
 }
 
+/**
+ * Merges the cart saved on the server with the one in this browser (on login): every book from both, the larger
+ * quantity when both have it (never adding them up, so logging in twice doesn't double the cart), at most 99 each.
+ */
+export function mergeCarts(server: { id: string; qty: number }[], local: { id: string; qty: number }[], maxLines = 50) {
+  const out = new Map<string, number>();
+  for (const it of [...server, ...local]) {
+    const q = Math.min(99, Math.max(1, Math.round(Number(it.qty) || 0)));
+    if (typeof it.id === "string" && it.id) out.set(it.id, Math.max(out.get(it.id) ?? 0, q));
+  }
+  return [...out].slice(0, maxLines).map(([id, qty]) => ({ id, qty }));
+}
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;
