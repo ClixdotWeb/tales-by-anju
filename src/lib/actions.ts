@@ -32,7 +32,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -894,6 +894,31 @@ export async function cancelMyOrder(orderId: string) {
     sendMailLater({ to: done.email, ...orderEmail("Cancelled", done) }, { to: shopInbox(), ...customerCancelShopEmail(done, o.status !== "Placed" && isPaidState(o.paymentStatus)) });
     refresh();
     return done;
+  });
+}
+
+/**
+ * "Mark shipped": records the carrier and tracking number (with its tracking link) and moves a Packed order to Shipped.
+ * The Shipped email carries the tracking link; My Orders shows it.
+ */
+export async function shipOrder(id: string, input: { carrier: string; trackingNumber?: string; trackingUrl?: string }) {
+  return act<Order>(async () => {
+    await requireAdmin();
+    const carrier = (CARRIERS as readonly string[]).includes(input?.carrier) ? (input.carrier as Carrier) : null;
+    if (!carrier) throw new UserError("Choose a carrier.");
+    const number = str(input.trackingNumber, "Tracking number", { max: 60 });
+    if (number && !/^[A-Za-z0-9][A-Za-z0-9 -]{2,59}$/.test(number)) throw new UserError("That tracking number doesn't look right (letters, numbers, spaces and dashes).");
+    const custom = str(input.trackingUrl, "Tracking link", { max: 300 });
+    if (custom && !/^https:\/\/[^\s"'<>]+$/.test(custom)) throw new UserError("The tracking link must start with https://");
+    const url = number ? trackingUrl(carrier, number, custom) : custom || null;
+    const [o] = await db().select({ status: t.orders.status, data: t.orders.data }).from(t.orders).where(eq(t.orders.id, String(id))).limit(1);
+    if (!o) throw new UserError("That order no longer exists.");
+    if (o.status !== "Packed") throw new UserError("Only packed orders can be marked as shipped.");
+    const tracking = { carrier, number, url };
+    await db().update(t.orders).set({ carrier, trackingNumber: number || null, trackingUrl: url, shippedAt: new Date(), data: { ...o.data, tracking } }).where(eq(t.orders.id, String(id)));
+    const r = await setOrderStatus(String(id), "Shipped");
+    if (!r.ok) throw new UserError(r.error);
+    return r.data;
   });
 }
 

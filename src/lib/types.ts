@@ -96,6 +96,9 @@ export interface Order {
   notes?: string;
   /** Set by the checkout page so a double submit returns the first order instead of creating a second. */
   requestId?: string;
+  /** Carrier and tracking, once shipped (also kept in the orders table columns). */
+  tracking?: { carrier: string; number: string; url: string | null };
+  shippedAt?: string | null;
   /** Why an unpaid order was cancelled automatically (e.g. "payment not completed"). */
   cancelReason?: string;
   /** Coupon code used, if any (also recorded in coupon_redemptions). */

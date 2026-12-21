@@ -315,6 +315,16 @@ const hist = await admin.call("orderHistory", so.data.id);
 const adminMoves = hist.data?.filter((h) => h.by === ADMIN_EMAIL.toLowerCase() && h.from !== h.to).map((h) => `${h.from}>${h.to}`).join(" ");
 check("every change is logged with who made it", hist.ok && adminMoves === "Cancelled>Confirmed Confirmed>Packed Packed>Shipped Shipped>Out for delivery Out for delivery>Delivered" && hist.data[0].to === "Placed" && hist.data.some((h) => h.by === "system" && h.to === "Cancelled") && hist.data.some((h) => h.by === "system" && h.to === "Confirmed" || /after this order was cancelled/.test(h.note ?? "")), adminMoves);
 check("guests can't read order history", !(await new Client(rnd()).call("orderHistory", so.data.id)).ok);
+
+// --- manual shipping with carrier + tracking
+const shp = (await order(new Client(rnd()))).data; await pay(shp);
+check("only packed orders can be marked shipped", /Only packed/.test((await admin.call("shipOrder", shp.id, { carrier: "DHL", trackingNumber: "1234567890" })).error ?? ""));
+await admin.call("setOrderStatus", shp.id, "Packed");
+check("guests can't mark orders shipped", !(await new Client(rnd()).call("shipOrder", shp.id, { carrier: "DHL", trackingNumber: "1234567890" })).ok);
+check("unknown carrier refused", !(await admin.call("shipOrder", shp.id, { carrier: "Pigeon", trackingNumber: "1" })).ok);
+check("non-https tracking links refused", !(await admin.call("shipOrder", shp.id, { carrier: "Other", trackingNumber: "", trackingUrl: "javascript:alert(1)" })).ok);
+const shipped = await admin.call("shipOrder", shp.id, { carrier: "DHL", trackingNumber: "1234567890" });
+check("Mark shipped: status Shipped with carrier, number and DHL tracking link", shipped.ok && shipped.data.status === "Shipped" && shipped.data.tracking?.carrier === "DHL" && /dhl\.com.*tracking-id=1234567890/.test(shipped.data.tracking?.url ?? "") && !!shipped.data.shippedAt, JSON.stringify(shipped.error ?? shipped.data?.tracking));
 await admin.call("patchBook", bookId, { stock: 100 });
 
 // --- social proof is real: no sample reviews, fake ratings or invented testimonials

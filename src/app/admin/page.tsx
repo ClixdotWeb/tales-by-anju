@@ -7,13 +7,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatMinor, formatPrice } from "@/lib/currency";
-import { orderHistory, refundOrder } from "@/lib/actions";
+import { orderHistory, refundOrder, shipOrder } from "@/lib/actions";
 import OrderDocuments from "@/components/OrderDocuments";
-import { ORDER_FLOW, ORDER_TRANSITIONS, filterOrders, isPaidState, type OrderFilter } from "@/lib/shop";
+import { CARRIERS, ORDER_FLOW, ORDER_TRANSITIONS, filterOrders, trackingUrl, isPaidState, type OrderFilter } from "@/lib/shop";
 import { PAYMENT_STATUSES, type Book, type Order, type OrderStatus, type StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
 import Overview, { CalendarIcon, DAY, fmtDate, ranges, type Period } from "@/components/admin/Overview";
 import Select from "@/components/Select";
+import Overlay from "@/components/Overlay";
 import EditBookModal from "@/components/admin/EditBookModal";
 import AddBookForm from "@/components/admin/AddBookForm";
 import CategoriesManager from "@/components/admin/CategoriesManager";
@@ -27,6 +28,38 @@ const STOCK_OPTIONS = [{ value: "in_stock", label: "In stock" }, { value: "preor
 /** The current status plus the moves allowed from it (see ORDER_TRANSITIONS). */
 const statusOptions = (s: OrderStatus) => [s, ...ORDER_TRANSITIONS[s]].map((v) => ({ value: v, label: v === "Confirmed" && s === "Cancelled" ? "Reinstate (Confirmed)" : s === "Placed" && v === "Placed" ? "Awaiting payment" : v }));
 type HistoryRow = { from: string | null; to: string; by: string; note: string | null; at: string };
+
+/** "Mark shipped": carrier + tracking number (link made automatically; "Other" can take its own https link). */
+function ShipDialog({ o, onClose }: { o: Order; onClose: () => void }) {
+  const loadPrivate = useData((s) => s.loadPrivate);
+  const toast = useUI((s) => s.toast);
+  const [carrier, setCarrier] = useState<string>("India Post");
+  const [num, setNum] = useState("");
+  const [link, setLink] = useState("");
+  const [err, setErr] = useState("");
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const r = await shipOrder(o.id, { carrier, trackingNumber: num.trim(), trackingUrl: link.trim() });
+    if (!r.ok) return setErr(r.error);
+    toast(`${o.id} marked as shipped. The customer has been emailed${r.data.tracking?.url ? " the tracking link" : ""}.`);
+    onClose();
+    void loadPrivate();
+  };
+  return (
+    <Overlay open onClose={onClose} label={`Mark ${o.id} as shipped`} className="!max-w-md">
+      <form onSubmit={submit} noValidate className="space-y-4 p-6 md:p-8">
+        <h2 className="pr-10 text-2xl font-bold">Mark {o.id} as shipped</h2>
+        <div><label htmlFor="sh-carrier" className="label">Carrier</label>
+          <select id="sh-carrier" value={carrier} onChange={(e) => setCarrier(e.target.value)} className="input">{CARRIERS.map((c) => <option key={c}>{c}</option>)}</select></div>
+        <div><label htmlFor="sh-num" className="label">Tracking number</label><input id="sh-num" value={num} onChange={(e) => setNum(e.target.value)} className="input font-mono" placeholder="e.g. EE123456789IN" /></div>
+        {carrier === "Other" && <div><label htmlFor="sh-link" className="label">Tracking link (optional, https://…)</label><input id="sh-link" value={link} onChange={(e) => setLink(e.target.value)} className="input" /></div>}
+        {num.trim() && <p className="text-xs text-muted">Tracking link: {trackingUrl(carrier, num, link) ?? "none"}</p>}
+        {err && <p role="alert" className="text-sm text-[#7A2E2E]">{err}</p>}
+        <div className="flex justify-end gap-3"><button type="button" onClick={onClose} className="btn-ghost ring-1 ring-ink/10">Cancel</button><button className="btn-gold px-6">Mark shipped</button></div>
+      </form>
+    </Overlay>
+  );
+}
 
 /** Full or partial refund through Stripe. The order updates when Stripe confirms (webhook); we reload after a moment. */
 function RefundButton({ o }: { o: Order }) {
@@ -129,6 +162,7 @@ const stripePaymentUrl = (pi: string) => `https://dashboard.stripe.com/${process
 
 function OrdersTab() {
   const allOrders = useData((s) => s.orders);
+  const [shipping, setShipping] = useState<Order | null>(null);
   const setStatus = useData((s) => s.setOrderStatus);
   const [f, setF] = useState<OrderFilter>({});
   const orders = filterOrders(allOrders, f);
@@ -176,10 +210,12 @@ function OrdersTab() {
                   onChange={(v) => {
                     if (v === o.status) return;
                     const left = (o.totalMinor ?? 0) - (o.amountRefundedMinor ?? 0);
+                    if (v === "Shipped") return setShipping(o);
                     if (v === "Cancelled" && isPaidState(o.paymentStatus) && !confirm(`Cancel order ${o.id} and refund ${formatMinor(left, o.currency)} to the customer? This can't be undone.`)) return;
                     void setStatus(o.id, v as OrderStatus);
                   }}
                 />
+                {o.tracking && <span className="mt-1 block text-xs">{o.tracking.carrier} {o.tracking.number}{o.tracking.url && <> · <a href={o.tracking.url} target="_blank" rel="noopener noreferrer" className="underline">track</a></>}</span>}
                 <RefundButton o={o} />
                 {o.paymentStatus && o.paymentStatus !== "pending" && o.paymentStatus !== "failed" && <OrderDocuments orderId={o.id} className="mr-3 mt-1 text-xs font-semibold underline" />}
                 <OrderHistory id={o.id} />
@@ -189,6 +225,7 @@ function OrdersTab() {
         </tbody>
       </table>
       {!orders.length && <p className="p-6 text-center text-muted">No orders match these filters.</p>}
+      {shipping && <ShipDialog o={shipping} onClose={() => setShipping(null)} />}
     </div>
     </div>
   );

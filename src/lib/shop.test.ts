@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -135,4 +135,14 @@ test("admin order filters", () => {
   assert.deepEqual(filterOrders(list, { status: "Confirmed" }).map((o) => o.id), ["TBA-AAA"]);
   assert.deepEqual(filterOrders(list, { from: "2027-01-06" }).map((o) => o.id), ["TBA-BBB"]);
   assert.deepEqual(filterOrders(list, { to: "2027-01-05" }).map((o) => o.id), ["TBA-AAA"]);
+});
+
+test("tracking links per carrier", () => {
+  assert.equal(trackingUrl("DHL", " 123 456 "), "https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=123%20456");
+  assert.equal(trackingUrl("FedEx", "7777"), "https://www.fedex.com/fedextrack/?trknbr=7777");
+  assert.match(trackingUrl("Aramex", "A1")!, /aramex\.com.*ShipmentNumber=A1$/);
+  assert.equal(trackingUrl("India Post", "EE123456789IN"), "https://t.17track.net/en#nums=EE123456789IN");
+  assert.equal(trackingUrl("Other", "X1", "https://courier.example/t/X1"), "https://courier.example/t/X1");
+  assert.equal(trackingUrl("Other", "X1", "javascript:alert(1)"), "https://t.17track.net/en#nums=X1", "only https custom links");
+  assert.equal(trackingUrl("DHL", "  "), null);
 });

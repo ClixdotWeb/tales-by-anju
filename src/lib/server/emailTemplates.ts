@@ -96,9 +96,10 @@ export function itemsTable(rows: ItemRow[], totals: TotalRow[] = []) {
 }
 
 /** Four-step order tracker (Placed → Packed → Shipped → Delivered). */
-const STEPS: OrderStatus[] = ["Placed", "Packed", "Shipped", "Delivered"];
+const STEPS: OrderStatus[] = ["Confirmed", "Packed", "Shipped", "Delivered"];
 export function progress(current: OrderStatus) {
-  const at = STEPS.indexOf(current);
+  // "Placed" shows like Confirmed in mails sent after payment; "Out for delivery" sits between Shipped and Delivered.
+  const at = current === "Placed" ? 0 : current === "Out for delivery" ? 2 : STEPS.indexOf(current);
   const cells = STEPS.map((s, i) => {
     const done = i <= at;
     return `<td align="center" style="width:25%;padding:0 2px;">
@@ -227,6 +228,7 @@ export function orderEmail(kind: OrderKind, o: Order): Email {
     sections: [
       heading(`Order ${o.id}`, copy.title(first), esc(copy.intro)) + (cancelled ? "" : progress(kind)),
       ...(cancelled ? [callout(`<strong>About your payment:</strong> ${esc(refundNote(o))}`)] : []),
+      ...(!cancelled && o.tracking ? [callout(`<strong>Tracking:</strong> ${esc(o.tracking.carrier)} ${esc(o.tracking.number)}${o.tracking.url ? `<div style="padding-top:10px;">${button(o.tracking.url, "Track your parcel")}</div>` : ""}`)] : []),
       panel(itemsTable(orderItems(o), orderTotals(o))),
       infoBlock([
         { label: cancelled ? "Was shipping to" : "Shipping to", html: addr.map(esc).join("<br>") },
@@ -236,7 +238,8 @@ export function orderEmail(kind: OrderKind, o: Order): Email {
     ],
   });
 
-  const text = `${copy.title(first)}\n\n${copy.intro}\nOrder: ${o.id}\n${cancelled ? `\n${refundNote(o)}\n` : ""}\n${textItems(o)}\n\n${textTotals(o)}\nDelivery: ${o.shippingMethod}\nPayment: ${o.paymentMethod}\n\n${cancelled ? "Was shipping to" : "Shipping to"}:\n${addr.join("\n")}\n\n${cancelled ? `Browse the shop: ${url("/shop")}` : `Track your order: ${url("/account")}`}\n\n${textFooter()}`;
+  const tracking = !cancelled && o.tracking ? `Tracking: ${o.tracking.carrier} ${o.tracking.number}${o.tracking.url ? ` ${o.tracking.url}` : ""}\n` : "";
+  const text = `${copy.title(first)}\n\n${copy.intro}\nOrder: ${o.id}\n${tracking}${cancelled ? `\n${refundNote(o)}\n` : ""}\n${textItems(o)}\n\n${textTotals(o)}\nDelivery: ${o.shippingMethod}\nPayment: ${o.paymentMethod}\n\n${cancelled ? "Was shipping to" : "Shipping to"}:\n${addr.join("\n")}\n\n${cancelled ? `Browse the shop: ${url("/shop")}` : `Track your order: ${url("/account")}`}\n\n${textFooter()}`;
   return { subject, html, text };
 }
 

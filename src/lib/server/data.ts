@@ -122,15 +122,18 @@ export const orderCols = {
   paymentRef: t.orders.paymentRef, paidAt: t.orders.paidAt, currency: t.orders.currency, deliveredAt: t.orders.deliveredAt,
   totalMinor: t.orders.totalMinor, taxMinor: t.orders.taxMinor, amountRefundedMinor: t.orders.amountRefundedMinor, disputeStatus: t.orders.disputeStatus,
   paymentFlag: t.orders.paymentFlag, stripeSessionId: t.orders.stripeSessionId,
+  carrier: t.orders.carrier, trackingNumber: t.orders.trackingNumber, trackingUrl: t.orders.trackingUrl, shippedAt: t.orders.shippedAt,
 };
 type OrderRow = {
   data: Order; status: Order["status"]; paymentStatus: Order["paymentStatus"]; paymentProvider: string | null; paymentRef: string | null; paidAt: Date | null;
   currency: string; deliveredAt: Date | null; totalMinor: number; taxMinor: number; amountRefundedMinor: number; disputeStatus: string | null; paymentFlag: string | null; stripeSessionId: string | null;
+  carrier: string | null; trackingNumber: string | null; trackingUrl: string | null; shippedAt: Date | null;
 };
 export const toOrder = (r: OrderRow): Order => ({
   ...r.data, status: r.status, paymentStatus: r.paymentStatus, paymentProvider: r.paymentProvider, paymentRef: r.paymentRef,
   paidAt: r.paidAt?.toISOString() ?? null, currency: r.currency, deliveredAt: r.deliveredAt?.toISOString() ?? null,
   totalMinor: r.totalMinor, taxMinor: r.taxMinor, amountRefundedMinor: r.amountRefundedMinor, disputeStatus: r.disputeStatus, paymentFlag: r.paymentFlag, stripeSessionId: r.stripeSessionId,
+  tracking: r.carrier ? { carrier: r.carrier, number: r.trackingNumber ?? "", url: r.trackingUrl } : undefined, shippedAt: r.shippedAt?.toISOString() ?? null,
 });
 
 export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[]; couponUses: Record<string, number>; allReviews: Review[] };

@@ -94,6 +94,10 @@ function OrderCard({ o }: { o: Order }) {
       <div className="mt-5"><Tracker status={o.status} /></div>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-4 text-sm font-semibold underline">{open ? "Hide details" : "View details"}</button>
       {(o.paymentStatus === "paid" || o.paymentStatus === "partially_refunded" || o.paymentStatus === "refunded") && <div className="mt-3"><OrderDocuments orderId={o.id} /></div>}
+      {o.tracking && (
+        <p className="mt-3 text-sm">Shipped with <strong>{o.tracking.carrier}</strong>{o.tracking.number && <> · tracking <span className="font-mono">{o.tracking.number}</span></>}
+          {o.tracking.url && <> · <a href={o.tracking.url} target="_blank" rel="noopener noreferrer" className="font-semibold underline">Track parcel</a></>}</p>
+      )}
       <CancelBox o={o} />
       <ReturnBox o={o} />
       {open && (

@@ -249,6 +249,27 @@ export function filterOrders<T extends { id: string; email: string; status: stri
     (!f.to || o.createdAt.slice(0, 10) <= f.to));
 }
 
+/* ---------- shipping carriers ---------- */
+export const CARRIERS = ["India Post", "DHL", "FedEx", "Aramex", "Other"] as const;
+export type Carrier = (typeof CARRIERS)[number];
+export type Tracking = { carrier: Carrier; number: string; url: string | null };
+
+/**
+ * Tracking page for a parcel. Known carriers get their own tracking page; "Other" uses the URL the shop typed in (https
+ * only), and India Post (whose site has no link format) uses 17TRACK, which tracks it by number.
+ */
+export function trackingUrl(carrier: string, number: string, custom?: string | null): string | null {
+  const n = encodeURIComponent(number.trim());
+  if (!n) return null;
+  switch (carrier) {
+    case "DHL": return `https://www.dhl.com/global-en/home/tracking/tracking-express.html?submit=1&tracking-id=${n}`;
+    case "FedEx": return `https://www.fedex.com/fedextrack/?trknbr=${n}`;
+    case "Aramex": return `https://www.aramex.com/track/results?ShipmentNumber=${n}`;
+    case "India Post": return `https://t.17track.net/en#nums=${n}`;
+    default: return custom && /^https:\/\/[^\s"'<>]+$/.test(custom.trim()) ? custom.trim() : `https://t.17track.net/en#nums=${n}`;
+  }
+}
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;
