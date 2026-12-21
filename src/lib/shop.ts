@@ -202,8 +202,12 @@ export const ORDER_TRANSITIONS: Record<string, readonly string[]> = {
   Placed: ["Cancelled"],
   Confirmed: ["Packed", "Cancelled"],
   Packed: ["Shipped", "Cancelled"],
-  Shipped: ["Out for delivery", "Delivered"],
-  "Out for delivery": ["Delivered"],
+  Shipped: ["Out for delivery", "Delivered", "Delivery failed", "Returned to origin"],
+  "Out for delivery": ["Delivered", "Delivery failed"],
+  // The courier couldn't deliver: it tries again, delivers, or sends the parcel back to us.
+  "Delivery failed": ["Out for delivery", "Delivered", "Returned to origin"],
+  // Back with us (RTO): the books go back on the shelf; refund or resend is decided by the shop.
+  "Returned to origin": [],
   Delivered: [],
   Cancelled: ["Confirmed"],
 };
@@ -214,6 +218,10 @@ export const CUSTOMER_CANCELLABLE = ["Placed", "Confirmed"] as const;
 export const isPaidState = (p: string | undefined | null) => p === "paid" || p === "partially_refunded";
 /** Order statuses in the order a parcel goes through them (for trackers and reports). */
 export const ORDER_FLOW = ["Placed", "Confirmed", "Packed", "Shipped", "Out for delivery", "Delivered"] as const;
+/** Statuses outside the normal flow. */
+export const ORDER_EXCEPTIONS = ["Delivery failed", "Returned to origin", "Cancelled"] as const;
+/** Moving into one of these puts the order's tracked stock back on the shelf. */
+export const RESTOCKING_STATUSES = ["Cancelled", "Returned to origin"] as const;
 
 /** Revenue and sales figures count only orders whose payment a gateway has confirmed (never "pending" ones). */
 export function countsAsRevenue(o: { status: string; paymentStatus?: string }) {

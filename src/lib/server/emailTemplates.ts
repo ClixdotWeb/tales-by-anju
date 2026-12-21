@@ -168,7 +168,7 @@ const textTotals = (o: Order) =>
 const isCod = (o: Order) => /cash on delivery/i.test(o.paymentMethod);
 
 /* ================= Customer: order emails ================= */
-type OrderKind = "Placed" | "Confirmed" | "Shipped" | "Out for delivery" | "Delivered" | "Cancelled";
+type OrderKind = "Placed" | "Confirmed" | "Shipped" | "Out for delivery" | "Delivery failed" | "Returned to origin" | "Delivered" | "Cancelled";
 const ORDER_COPY: Record<OrderKind, { subject: (id: string) => string; preview: string; title: (n: string) => string; intro: string }> = {
   Placed: {
     // Neutral wording: until a payment gateway is connected, orders arrive unpaid and the shop confirms them by email.
@@ -194,6 +194,18 @@ const ORDER_COPY: Record<OrderKind, { subject: (id: string) => string; preview: 
     preview: "Your books arrive today.",
     title: (n) => `Your books arrive today, ${n}!`,
     intro: "Your parcel is out for delivery. Keep an eye out for the courier.",
+  },
+  "Delivery failed": {
+    subject: (id) => `We couldn't deliver your Tales by Anju order ${id}`,
+    preview: "The courier couldn't deliver your parcel.",
+    title: (n) => `We missed you, ${n}`,
+    intro: "The courier couldn't deliver your parcel. They usually try again; if you need to change the address or a delivery time, just reply to this email.",
+  },
+  "Returned to origin": {
+    subject: (id) => `Your Tales by Anju order ${id} came back to us`,
+    preview: "Your parcel was returned to us.",
+    title: (n) => `Your parcel came back to us, ${n}`,
+    intro: "The courier returned your parcel to us. We'll be in touch about sending it again or refunding you. Reply to this email if you'd like to tell us which you prefer.",
   },
   Delivered: {
     subject: (id) => `Your Tales by Anju order ${id} has been delivered`,

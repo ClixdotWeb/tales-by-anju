@@ -9,7 +9,7 @@ import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatMinor, formatPrice } from "@/lib/currency";
 import { orderHistory, refundOrder, shipOrder } from "@/lib/actions";
 import OrderDocuments from "@/components/OrderDocuments";
-import { CARRIERS, ORDER_FLOW, ORDER_TRANSITIONS, filterOrders, trackingUrl, isPaidState, type OrderFilter } from "@/lib/shop";
+import { CARRIERS, ORDER_EXCEPTIONS, ORDER_FLOW, ORDER_TRANSITIONS, filterOrders, trackingUrl, isPaidState, type OrderFilter } from "@/lib/shop";
 import { PAYMENT_STATUSES, type Book, type Order, type OrderStatus, type StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
 import Overview, { CalendarIcon, DAY, fmtDate, ranges, type Period } from "@/components/admin/Overview";
@@ -174,7 +174,7 @@ function OrdersTab() {
       <div className="min-w-[12rem] flex-1"><label htmlFor="of-q" className="label">Search</label><input id="of-q" value={f.q ?? ""} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Order id, email or name" className={sel} /></div>
       <div><label htmlFor="of-s" className="label">Order status</label>
         <select id="of-s" value={f.status ?? ""} onChange={(e) => setF({ ...f, status: e.target.value || undefined })} className={sel}>
-          <option value="">All</option>{[...ORDER_FLOW, "Cancelled"].map((s) => <option key={s}>{s}</option>)}
+          <option value="">All</option>{[...ORDER_FLOW, ...ORDER_EXCEPTIONS].map((s) => <option key={s}>{s}</option>)}
         </select></div>
       <div><label htmlFor="of-p" className="label">Payment</label>
         <select id="of-p" value={f.payment ?? ""} onChange={(e) => setF({ ...f, payment: e.target.value || undefined })} className={sel}>

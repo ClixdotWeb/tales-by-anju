@@ -10,7 +10,7 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
-import { ORDER_FLOW, SHIP_SCOPES, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
+import { ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -492,7 +492,7 @@ export function ReportsSection() {
   const main = perCurrency[shopCurrency()] ?? { netMinor: 0, orders: 0, refundedMinor: 0 };
   const revenue = main.netMinor / 100;
   const units = live.reduce((s, o) => s + o.items.reduce((a, i) => a + i.qty, 0), 0);
-  const byStatus = [...ORDER_FLOW, "Cancelled"].map((st) => [st, orders.filter((o) => o.status === st).length] as [string, number]);
+  const byStatus = [...ORDER_FLOW, ...ORDER_EXCEPTIONS].map((st) => [st, orders.filter((o) => o.status === st).length] as [string, number]);
   const byCat = new Map<string, number>(); const byBook = new Map<string, number>();
   for (const o of live) for (const i of o.items) {
     const b = catalog.find((x) => x.id === i.id);

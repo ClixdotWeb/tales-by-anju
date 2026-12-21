@@ -19,6 +19,8 @@ const STEPS: OrderStatus[] = ["Confirmed", "Packed", "Shipped", "Out for deliver
 function Tracker({ status }: { status: OrderStatus }) {
   if (status === "Cancelled") return <p className="text-sm font-semibold text-[#7A2E2E]">This order was cancelled.</p>;
   if (status === "Placed") return <p className="text-sm font-semibold text-gold-dark">Waiting for payment.</p>;
+  if (status === "Delivery failed") return <p className="text-sm font-semibold text-[#7A2E2E]">The courier couldn&apos;t deliver this parcel. They usually try again; contact us if anything needs changing.</p>;
+  if (status === "Returned to origin") return <p className="text-sm font-semibold text-[#7A2E2E]">This parcel came back to us. We&apos;ll be in touch about resending or refunding it.</p>;
   const idx = STEPS.indexOf(status);
   return (
     <ol className="flex items-center" aria-label={`Order status: ${status}`}>

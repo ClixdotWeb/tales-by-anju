@@ -146,3 +146,10 @@ test("tracking links per carrier", () => {
   assert.equal(trackingUrl("Other", "X1", "javascript:alert(1)"), "https://t.17track.net/en#nums=X1", "only https custom links");
   assert.equal(trackingUrl("DHL", "  "), null);
 });
+
+test("failed deliveries and returns to origin", () => {
+  for (const [from, to] of [["Shipped", "Delivery failed"], ["Out for delivery", "Delivery failed"], ["Delivery failed", "Out for delivery"], ["Delivery failed", "Delivered"], ["Delivery failed", "Returned to origin"], ["Shipped", "Returned to origin"]])
+    assert.equal(canTransition(from, to), true, `${from} → ${to}`);
+  for (const [from, to] of [["Returned to origin", "Delivered"], ["Returned to origin", "Confirmed"], ["Packed", "Delivery failed"], ["Delivered", "Delivery failed"], ["Delivery failed", "Cancelled"]])
+    assert.equal(canTransition(from, to), false, `${from} → ${to}`);
+});

@@ -163,6 +163,8 @@ const STATUS_PILL: Record<string, string> = {
   Packed: "bg-gold-light/60 text-ink",
   Shipped: "bg-gold text-ink",
   "Out for delivery": "bg-gold text-ink",
+  "Delivery failed": "bg-[#F6E3E3] text-[#7A2E2E]",
+  "Returned to origin": "bg-[#F6E3E3] text-[#7A2E2E]",
   Delivered: "bg-ink text-cream",
   Cancelled: "bg-[#F6E3E3] text-[#7A2E2E]",
 };

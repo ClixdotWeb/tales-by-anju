@@ -32,7 +32,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, RESTOCKING_STATUSES, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -771,9 +771,9 @@ export async function setContent(c: SiteContent) {
 }
 
 /* ================= Admin: orders, returns, enquiries, reviews ================= */
-const ORDER_STATUSES: OrderStatus[] = ["Placed", "Confirmed", "Packed", "Shipped", "Out for delivery", "Delivered", "Cancelled"];
+const ORDER_STATUSES: OrderStatus[] = ["Placed", "Confirmed", "Packed", "Shipped", "Out for delivery", "Delivery failed", "Returned to origin", "Delivered", "Cancelled"];
 function orderStatusEmail(o: Order, status: OrderStatus) {
-  if (status !== "Confirmed" && status !== "Shipped" && status !== "Out for delivery" && status !== "Delivered" && status !== "Cancelled") return null;
+  if (status === "Placed" || status === "Packed") return null;
   return { to: o.email, ...orderEmail(status, { ...o, status }) };
 }
 
@@ -808,7 +808,8 @@ export async function setOrderStatus(id: string, status: OrderStatus) {
       if (o.status === "Cancelled" && (o.paymentStatus === "refunded" || o.paymentStatus === "partially_refunded"))
         throw new UserError("This order was refunded, so it can't be reinstated. Ask the customer to order again.");
 
-      const delta = status === "Cancelled" ? 1 : o.status === "Cancelled" ? -1 : 0;
+      // Cancelled or returned to origin: books back on the shelf. Reinstating a cancelled order takes them off again.
+      const delta = (RESTOCKING_STATUSES as readonly string[]).includes(status) ? 1 : o.status === "Cancelled" ? -1 : 0;
       if (delta) {
         for (const it of o.data.items) {
           const [b] = await tx.select().from(t.books).where(eq(t.books.id, it.id)).for("update").limit(1);

@@ -325,6 +325,10 @@ check("unknown carrier refused", !(await admin.call("shipOrder", shp.id, { carri
 check("non-https tracking links refused", !(await admin.call("shipOrder", shp.id, { carrier: "Other", trackingNumber: "", trackingUrl: "javascript:alert(1)" })).ok);
 const shipped = await admin.call("shipOrder", shp.id, { carrier: "DHL", trackingNumber: "1234567890" });
 check("Mark shipped: status Shipped with carrier, number and DHL tracking link", shipped.ok && shipped.data.status === "Shipped" && shipped.data.tracking?.carrier === "DHL" && /dhl\.com.*tracking-id=1234567890/.test(shipped.data.tracking?.url ?? "") && !!shipped.data.shippedAt, JSON.stringify(shipped.error ?? shipped.data?.tracking));
+const stockBeforeRto = await stockNow();
+check("shipped → delivery failed → returned to origin", (await admin.call("setOrderStatus", shp.id, "Delivery failed")).ok && (await admin.call("setOrderStatus", shp.id, "Returned to origin")).ok);
+check("returned to origin puts the books back on the shelf", (await stockNow()) === stockBeforeRto + 1, `${stockBeforeRto} → ${await stockNow()}`);
+check("a returned-to-origin order can't be marked delivered", !(await admin.call("setOrderStatus", shp.id, "Delivered")).ok);
 await admin.call("patchBook", bookId, { stock: 100 });
 
 // --- social proof is real: no sample reviews, fake ratings or invented testimonials
