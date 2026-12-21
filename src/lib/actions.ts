@@ -35,7 +35,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_REVIEW_PHOTOS, mergeCarts, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, MAX_REVIEW_PHOTOS, hasControlChars, mergeCarts, MAX_RETURN_PHOTOS, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -57,6 +57,8 @@ async function act<T>(fn: () => Promise<T>): Promise<Result<T>> {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function str(v: unknown, field: string, { min = 0, max = 500 } = {}) {
   const s = typeof v === "string" ? v.trim() : "";
+  // NUL and other control characters (Postgres can't store NUL in text/JSON) get a clear message instead of a crash.
+  if (hasControlChars(s)) throw new UserError(`${field} contains characters that aren't allowed.`);
   if (s.length < min) throw new UserError(min <= 1 ? `${field} is required.` : `${field} must be at least ${min} characters.`);
   if (s.length > max) throw new UserError(`${field} is too long (max ${max} characters).`);
   return s;
@@ -773,7 +775,11 @@ function imageUrl(v: string | undefined) {
 
 async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
   const out: Partial<Book> = {};
-  for (const k of BOOK_TEXT) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : String(p[k]).slice(0, k.startsWith("description") ? 10_000 : 300);
+  for (const k of BOOK_TEXT) if (k in p) {
+    const v = p[k] == null ? null : String(p[k]).slice(0, k.startsWith("description") ? 10_000 : 300);
+    if (v && hasControlChars(v)) throw new UserError(`${k} contains characters that aren't allowed.`);
+    (out as Record<string, unknown>)[k] = v;
+  }
   const LIMITS: Record<(typeof BOOK_NUM)[number], [number, number]> = { price: [0.5, 1_000_000], compareAt: [0, 1_000_000], stock: [0, 1_000_000], pages: [0, 100_000], coverRatio: [0.2, 5] };
   for (const k of BOOK_NUM) if (k in p) {
     if (p[k] == null) { (out as Record<string, unknown>)[k] = null; continue; }

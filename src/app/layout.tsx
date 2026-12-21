@@ -6,7 +6,7 @@ import AnnouncementBar from "@/components/AnnouncementBar";
 import HideOnAdmin from "@/components/HideOnAdmin";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import { site } from "@/lib/site";
+import { site, whatsappLink } from "@/lib/site";
 import { DataProvider } from "@/lib/data";
 import { getSnapshot } from "@/lib/server/data";
 import { getCurrentUser } from "@/lib/server/auth";
@@ -29,9 +29,10 @@ export const metadata: Metadata = {
     siteName: site.name,
     title: site.name,
     description: site.tagline,
-    images: [{ url: "/og.svg", width: 1200, height: 630, alt: site.name }],
+    // PNG: Facebook, WhatsApp, X and LinkedIn don't show SVG share images.
+    images: [{ url: "/og.png", width: 1200, height: 630, alt: site.name, type: "image/png" }],
   },
-  twitter: { card: "summary_large_image", title: site.name, description: site.tagline },
+  twitter: { card: "summary_large_image", title: site.name, description: site.tagline, images: ["/og.png"] },
 };
 
 export const viewport: Viewport = { themeColor: "#FBF3EA", width: "device-width", initialScale: 1 };
@@ -48,9 +49,29 @@ const orgLd = {
   potentialAction: { "@type": "SearchAction", target: `${site.url}/search?q={query}`, "query-input": "required name=query" },
 };
 
+/** Shown on every page while the database can't be reached in production (no catalogue, no checkout). */
+function Maintenance({ className }: { className: string }) {
+  return (
+    <html lang="en" className={className}>
+      <head><meta name="robots" content="noindex" /></head>
+      <body>
+        <main className="grid min-h-screen place-items-center bg-page px-6 text-center">
+          <div className="max-w-md">
+            <p className="font-serif text-4xl font-bold">Tales by Anju</p>
+            <h1 className="mt-6 text-2xl font-bold">We&apos;ll be back shortly</h1>
+            <p className="mt-3 text-muted">The shop is having a short break for maintenance. Please try again in a few minutes.</p>
+            <p className="mt-6 text-sm">Need us now? <a className="font-semibold underline" href={`mailto:${site.email}`}>{site.email}</a> · <a className="font-semibold underline" href={whatsappLink("Hi Tales by Anju!")}>WhatsApp</a></p>
+          </div>
+        </main>
+      </body>
+    </html>
+  );
+}
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [snapshot, me] = await Promise.all([getSnapshot(), getCurrentUser()]);
   const user = me ? { name: me.name, email: me.email, role: me.role, verified: me.verified, ...(me.role === "admin" ? { twoFactor: me.twoFactor } : {}) } : null;
+  if (snapshot.maintenance) return <Maintenance className={`${serif.variable} ${sans.variable}`} />;
   return (
     <html lang="en" className={`${serif.variable} ${sans.variable}`}>
       <head>

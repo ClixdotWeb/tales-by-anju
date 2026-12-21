@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, trackingUrl, opsMetrics, csvCell, cartReminderDue, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, hasControlChars, opsMetrics, csvCell, cartReminderDue, mergeCarts, RETURN_TRANSITIONS, returnDeadline, returnWindowDays, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -227,4 +227,11 @@ test("CSV cells are quoted and can't run spreadsheet formulas", () => {
   assert.equal(csvCell("=HYPERLINK(1)"), `"'=HYPERLINK(1)"`);
   assert.equal(csvCell("+44 7341"), `"'+44 7341"`);
   assert.equal(csvCell(null), '""');
+});
+
+test("control characters are caught, line breaks and Malayalam are fine", () => {
+  assert.equal(hasControlChars("Pro\u0000be"), true);
+  assert.equal(hasControlChars("bell\u0007"), true);
+  assert.equal(hasControlChars("line one\nline two\tindented\r\n"), false);
+  assert.equal(hasControlChars("രണ്ടാമൂഴം"), false);
 });

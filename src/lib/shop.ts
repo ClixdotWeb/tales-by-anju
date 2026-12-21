@@ -408,6 +408,9 @@ export function csvCell(v: unknown) {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/** True when text has NUL or other control characters (tabs and line breaks are fine). */
+export const hasControlChars = (s: string) => /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(s);
+
 /** Stock and status after a stock change, keeping pre-orders as they are. */
 export function stockStatus(b: { status: "in_stock" | "preorder" | "out_of_stock" }, stock: number) {
   if (b.status === "preorder") return b.status;

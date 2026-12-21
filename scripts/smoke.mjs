@@ -60,6 +60,7 @@ check("…but not invoice PDFs (browser PDF viewers)", !/default-src 'none'/.tes
 // The root loading.tsx makes pages stream, so Next can't change the status to 404 afterwards; it serves the not-found page with noindex instead.
 const nf = await fetch(BASE + "/book/does-not-exist-" + run);
 check("unknown book shows the not-found page and is noindex", nf.status === 404 || /name="robots" content="noindex"/.test(await nf.text()));
+const homeHtml0 = await home.clone().text();
 const health = await (await fetch(BASE + "/api/health")).json();
 check("health endpoint says ok", health.status === "ok" && health.db === "up", JSON.stringify(health));
 
@@ -88,6 +89,12 @@ check("FAQ page: shipping by zone, returns window, payment methods, tracking; li
 for (const job of ["expire-orders", "review-requests", "abandoned-carts", "low-stock"]) {
   check(`cron ${job}: refused without / with a wrong secret`, (await fetch(`${BASE}/api/cron/${job}`, { method: "POST" })).status === 401 && (await fetch(`${BASE}/api/cron/${job}`, { method: "POST", headers: { authorization: "Bearer wrong-secret-wrong-secret" } })).status === 401);
 }
+
+const nul = await new Client(rnd()).call("addEnquiry", { name: "Probe\u0000Name", email: `smoke+nul${run}@example.com`, topic: "Order", message: "a NUL character in the name" });
+check("a NUL character gives a clear validation message, not a server error", !nul.ok && /characters that aren't allowed/.test(nul.error ?? ""), nul.error);
+const ogTag = /<meta property="og:image" content="([^"]+)"/.exec(homeHtml0)?.[1] ?? "";
+const og = await fetch(new URL(ogTag, BASE));
+check("share image is a 1200×630 PNG", /\/og\.png$/.test(ogTag) && og.status === 200 && og.headers.get("content-type") === "image/png", ogTag);
 
 // --- guests can't use admin actions
 const guest = new Client(rnd());

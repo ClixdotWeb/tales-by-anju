@@ -102,7 +102,9 @@ CI (`.github/workflows/ci.yml`) runs typecheck, unit tests, build and the smoke 
 - Build pack: **Dockerfile** (included). Tick **Build variable** for every `NEXT_PUBLIC_*` value (they are baked into the browser code); `NEXT_PUBLIC_SITE_URL` must be the real https address.
 - Add a Postgres database in the same project and set `DATABASE_URL` to its internal URL. Turn on scheduled backups and do one test restore.
 - Set the server variables from `.env.example` (`ADMIN_*`, `SMTP_*`, `MAIL_FROM`, `SHOP_EMAIL`, `CLOUDINARY_*`, `TRUSTED_PROXY_HOPS`). Check the deploy log for `[config] Not set:` lines.
-- Health check path: `/api/health` (always 200 while the app runs; `"db"` says whether orders can be taken).
+- Health: `/api/health` answers 200 when the app and database work and 503 when the database is down (point an uptime
+  monitor at it). For a container health check in Coolify use `/api/health?live=1` (200 while the app process runs).
+- If the database can't be reached in production, every page shows a maintenance message (never the demo catalogue).
 - Run one instance until the rate limiter moves out of memory (see audit F-04).
 
 ## Quality checks run

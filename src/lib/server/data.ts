@@ -20,6 +20,8 @@ export type Snapshot = {
   taxAtCheckout: boolean;
   /** Days after delivery a return can be requested (RETURN_WINDOW_DAYS). */
   returnWindowDays: number;
+  /** Production with the database down: the site shows a maintenance page. */
+  maintenance?: boolean;
   books: Book[];
   categories: Category[];
   shipping: ShippingRates;
@@ -27,7 +29,12 @@ export type Snapshot = {
   reviews: Review[];
 };
 
-/** Used when no database is configured yet: the starting catalogue, read-only. */
+/** Production without a working database: nothing to show, and the layout shows the maintenance page. */
+const MAINTENANCE: Snapshot = {
+  currency: "INR", taxAtCheckout: false, returnWindowDays: 7, books: [], categories: [], shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [], maintenance: true,
+};
+
+/** Development without a database: the starting catalogue, read-only. */
 const FALLBACK: Snapshot = {
   currency: "INR", taxAtCheckout: false, returnWindowDays: 7, books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
 };
@@ -109,12 +116,15 @@ const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [ST
 export async function getSnapshot(): Promise<Snapshot> {
   // Currency and tax mode are env settings read per request, so a cached catalogue never carries stale ones.
   const env = { currency: shopCurrency(), taxAtCheckout: process.env.STRIPE_TAX_ENABLED === "true", returnWindowDays: returnWindowDays() };
-  if (!dbUsable()) return { ...FALLBACK, ...env };
+  // No database: development shows the demo catalogue; production shows a maintenance page (never demo books with
+  // demo prices that can't be bought).
+  const down = () => (process.env.NODE_ENV === "production" ? { ...MAINTENANCE, ...env } : { ...FALLBACK, ...env });
+  if (!dbUsable()) return down();
   try {
     return { ...(await cachedSnapshot()), ...env };
   } catch (e) {
-    console.error("[db] Couldn't load the catalogue, showing the starting catalogue instead:", (e as Error).message);
-    return { ...FALLBACK, ...env };
+    console.error("[db] Couldn't load the catalogue:", (e as Error).message);
+    return down();
   }
 }
 
