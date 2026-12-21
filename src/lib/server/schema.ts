@@ -1,6 +1,7 @@
-import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { Book, Category, Order, OrderStatus, PaymentStatus } from "../types";
-import type { Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review } from "../shop";
+import type { Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ReviewStatus } from "../shop";
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
@@ -94,12 +95,25 @@ export const orders = pgTable(
   (t) => [index("orders_email_idx").on(t.email), index("orders_created_idx").on(t.createdAt), index("orders_payment_status_idx").on(t.paymentStatus)]
 );
 
-export const reviews = pgTable("reviews", {
-  id: text("id").primaryKey(),
-  bookId: text("book_id").notNull(),
-  data: jsonb("data").$type<Review>().notNull(),
-  createdAt: created(),
-});
+export const reviews = pgTable(
+  "reviews",
+  {
+    id: text("id").primaryKey(),
+    bookId: text("book_id").notNull(),
+    data: jsonb("data").$type<Review>().notNull(),
+    createdAt: created(),
+    /** Who wrote it. Reviews can only come from signed-in customers who received the book. */
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    /** Only "approved" reviews are public. New ones wait for the admin. */
+    status: text("status").$type<ReviewStatus>().notNull().default("pending"),
+    /** The writer had a delivered order containing this book when the review was written. */
+    verified: boolean("verified").notNull().default(false),
+  },
+  (t) => [
+    uniqueIndex("reviews_user_book_idx").on(t.userId, t.bookId).where(sql`${t.userId} is not null`),
+    index("reviews_book_status_idx").on(t.bookId, t.status),
+  ]
+);
 
 export const returns = pgTable("returns", {
   id: text("id").primaryKey(),

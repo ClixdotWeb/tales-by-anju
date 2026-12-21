@@ -123,9 +123,8 @@ check("admin can't type in a rating, review count or sales figure", faked.ok && 
 const bookPage = async () => (await fetch(`${BASE}/book/smoke-${run}`)).text();
 let bp = await bookPage();
 check("a book with no reviews shows no rating and no sample reviews", !/aggregateRating/.test(bp) && !/Beautifully written/.test(bp) && !/Based on \d+ review/.test(bp));
-const rv = await new Client(rnd()).call("addReview", { bookId, name: "Smoke", rating: 4, text: "A real review written by the smoke test." });
-bp = await bookPage();
-check("rating and review count come from real reviews", rv.ok && /"aggregateRating":\{"@type":"AggregateRating","ratingValue":4,"reviewCount":1\}/.test(bp), rv.error ?? (bp.match(/"aggregateRating":\{[^}]*\}/) ?? ["none"])[0]);
+const review = { bookId, name: "Smoke", rating: 4, text: "A real review written by the smoke test." };
+check("guests can't write reviews", !(await new Client(rnd()).call("addReview", review)).ok);
 const homeHtml = await (await fetch(BASE + "/")).text();
 check("no hard-coded testimonials or invented counts on the home page", !/Aswathy R\.|Daniel K\./.test(homeHtml) && !/500\+ Authors|25k/.test(homeHtml));
 
@@ -156,6 +155,26 @@ if (DATABASE_URL) {
   await sql`update users set email_verified_at = now() where email = ${email}`;
   const after = await atk.call("loadMine");
   check("after the email is confirmed the account sees its orders", after.ok && after.data.orders.length >= 1);
+  // --- reviews: verified buyers only, one each, public after approval
+  const buyerEmail = `smoke+buyer${run}@example.com`;
+  const buyer = new Client(rnd());
+  await buyer.call("register", { name: "Buyer", email: buyerEmail, password: "smoke-pass-1" });
+  await sql`update users set email_verified_at = now() where email = ${buyerEmail}`;
+  check("a signed-in customer without a delivered order can't review", /received this book/.test((await buyer.call("addReview", review)).error ?? ""));
+  const bo = await order(new Client(rnd()), { email: buyerEmail });
+  for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", bo.data.id, st);
+  const rv = await buyer.call("addReview", review);
+  check("a customer who received the book can review it; it starts pending and verified", rv.ok && rv.data.status === "pending" && rv.data.verified === true, JSON.stringify(rv));
+  check("…but only once per book", /already reviewed/.test((await buyer.call("addReview", review)).error ?? ""));
+  bp = await bookPage();
+  check("pending reviews are not public and don't count towards the rating", !/aggregateRating/.test(bp) && !bp.includes(review.text));
+  check("guests can't approve reviews", !(await new Client(rnd()).call("setReviewStatus", rv.data.id, "approved")).ok);
+  check("admin can approve", (await admin.call("setReviewStatus", rv.data.id, "approved")).ok);
+  bp = await bookPage();
+  check("approved review is public with a computed rating and the verified label", /"aggregateRating":\{"@type":"AggregateRating","ratingValue":4,"reviewCount":1\}/.test(bp) && bp.includes(review.text) && /\\"verified\\":true|"verified":true/.test(bp), (bp.match(/"aggregateRating":\{[^}]*\}/) ?? ["no rating"])[0]);
+  await admin.call("setReviewStatus", rv.data.id, "rejected");
+  check("rejecting hides it again", !/aggregateRating/.test(await bookPage()));
+
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
   await sql`delete from orders where email like 'smoke+%@example.com'`;
   await sql`delete from users where email like 'smoke+%@example.com'`;

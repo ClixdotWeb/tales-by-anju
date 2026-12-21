@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { Book } from "@/lib/types";
 import { useShop, useUI, useHydrated, useData } from "@/lib/store";
@@ -26,7 +27,7 @@ export default function Reviews({ book }: { book: Book }) {
     if (text.trim().length < 10) return setErr("Please write at least 10 characters.");
     if (!(await addReview({ bookId: book.id, name: name.trim() || user?.name || "Reader", rating, text: text.trim() }))) return;
     setErr(""); setRating(0); setText(""); setName("");
-    toast("Thanks for your review!");
+    toast("Thanks for your review! It will appear here once we've checked it.");
   };
 
 
@@ -44,6 +45,7 @@ export default function Reviews({ book }: { book: Book }) {
             {list.map((r) => (
               <li key={r.id} className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-ink/5">
                 <div className="flex items-center justify-between"><strong>{r.name}</strong><Stars rating={r.rating} size={13} /></div>
+                {r.verified && <p className="mt-0.5 text-xs font-semibold text-[#2F6B3A]">✓ Verified purchase</p>}
                 <p className="mt-1 text-sm text-ink/80">{r.text}</p>
                 {hydrated && <p className="mt-1 text-xs text-muted">{new Date(r.date).toLocaleDateString()}</p>}
               </li>
@@ -51,8 +53,15 @@ export default function Reviews({ book }: { book: Book }) {
           </ul>
         )}
       </div>
+      {!user ? (
+        <div className="card h-fit p-6">
+          <h3 className="text-xl font-bold">Write a review</h3>
+          <p className="mt-2 text-sm text-muted">Reviews come from customers who bought this book from us. <Link href={`/login?next=/book/${book.slug}`} className="font-semibold underline">Log in</Link> to write one.</p>
+        </div>
+      ) : (
       <form onSubmit={submit} className="card h-fit p-6" noValidate>
         <h3 className="text-xl font-bold">Write a review</h3>
+        <p className="mt-1 text-xs text-muted">Open to customers who have received this book. Reviews appear after a quick check.</p>
         <fieldset className="mt-4">
           <legend className="label">Your rating</legend>
           <div className="flex gap-1" onMouseLeave={() => setHover(0)}>
@@ -70,6 +79,7 @@ export default function Reviews({ book }: { book: Book }) {
         {err && <p className="mt-2 text-sm text-[#7A2E2E]" role="alert">{err}</p>}
         <button className="btn-gold mt-4 w-full">Submit review</button>
       </form>
+      )}
     </div>
   );
 }

@@ -391,13 +391,18 @@ export function CouponsSection() {
 }
 
 /* ================= Reviews ================= */
+const REVIEW_TONE = { pending: "amber", approved: "green", rejected: "red" } as const;
 export function ReviewsSection() {
-  const reviews = useData((s) => s.reviews);
+  const reviews = useData((s) => s.allReviews);
   const catalog = useCatalog();
   const del = useData((s) => s.deleteReview);
+  const setStatus = useData((s) => s.setReviewStatus);
   const toast = useUI((s) => s.toast);
-  if (!reviews.length) return <Empty>No customer reviews yet. Reviews written on book pages appear here.</Empty>;
+  if (!reviews.length) return <Empty>No customer reviews yet. Reviews from customers who received a book appear here for you to approve.</Empty>;
+  const pending = reviews.filter((r) => r.status === "pending").length;
   return (
+    <>
+    <p className="mb-3 text-sm text-muted">Only approved reviews are shown on the site. {pending > 0 && <strong>{pending} waiting for you.</strong>}</p>
     <ul className="space-y-3">
       {reviews.map((r) => {
         const b = getBookById(catalog, r.bookId);
@@ -407,15 +412,22 @@ export function ReviewsSection() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <strong>{r.name}</strong><Stars rating={r.rating} size={13} /><span className="text-xs text-muted">{fmtDate(r.date)}</span>
+                <Pill tone={REVIEW_TONE[r.status ?? "pending"]}>{r.status ?? "pending"}</Pill>
+                {r.verified && <span className="text-xs font-semibold text-[#2F6B3A]">Verified purchase</span>}
               </div>
               {b && <Link href={`/book/${b.slug}`} className="text-xs text-muted hover:underline">on {b.titleEn ?? b.title}</Link>}
               <p className="mt-1 text-sm text-ink/85">{r.text}</p>
+              <div className="mt-2 flex gap-2">
+                {r.status !== "approved" && <button onClick={async () => { if (await setStatus(r.id, "approved")) toast("Review approved: it's now on the site"); }} className="btn-gold btn-sm">Approve</button>}
+                {r.status !== "rejected" && <button onClick={async () => { if (await setStatus(r.id, "rejected")) toast("Review rejected", { tone: "info" }); }} className="btn-ghost btn-sm">Reject</button>}
+              </div>
             </div>
             <button onClick={async () => { if (confirm("Delete this review?") && (await del(r.id))) toast("Review deleted", { tone: "info" }); }} className="icon-btn h-8 w-8 shrink-0 text-[#7A2E2E]" aria-label={`Delete review by ${r.name}`}><Trash size={16} /></button>
           </li>
         );
       })}
     </ul>
+    </>
   );
 }
 

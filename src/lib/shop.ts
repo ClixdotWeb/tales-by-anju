@@ -47,7 +47,10 @@ export type PreBooking = {
   status: PreBookStatus;
   createdAt: string;
 };
-export type Review = { id: string; bookId: string; name: string; rating: number; text: string; date: string };
+export const REVIEW_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+/** `status` and `verified` come from the reviews table columns. Only approved reviews are ever sent to visitors. */
+export type Review = { id: string; bookId: string; name: string; rating: number; text: string; date: string; status?: ReviewStatus; verified?: boolean };
 export type Customer = { name: string; email: string; createdAt: string };
 
 export type ShippingMethod = { id: string; label: string; eta: string; price: number };

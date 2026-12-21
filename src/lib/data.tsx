@@ -12,7 +12,7 @@ import * as api from "./actions";
 import type { Result } from "./actions";
 import type { Snapshot } from "./server/data";
 import type { Book, Category, Order, OrderStatus, User } from "./types";
-import type { Coupon, Customer, Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ShippingRates, SiteContent } from "./shop";
+import type { Coupon, Customer, Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ReviewStatus, ShippingRates, SiteContent } from "./shop";
 import { useUI } from "./store";
 
 export type InitialData = Snapshot & { user: User | null };
@@ -26,6 +26,8 @@ export interface DataState extends InitialData {
   customers: Customer[];
   /** Admin: all coupons including switched-off ones (`coupons` only has active ones). */
   adminCoupons: Coupon[];
+  /** Admin: every review, including pending and rejected ones (`reviews` only has approved ones). */
+  allReviews: Review[];
   privateLoaded: boolean;
 
   login: (email: string, password: string) => Promise<string | null>;
@@ -55,6 +57,7 @@ export interface DataState extends InitialData {
   deleteEnquiry: (id: string) => Promise<boolean>;
   setPreBookingStatus: (id: string, s: PreBookStatus) => Promise<boolean>;
   deletePreBooking: (id: string) => Promise<boolean>;
+  setReviewStatus: (id: string, s: ReviewStatus) => Promise<boolean>;
   deleteReview: (id: string) => Promise<boolean>;
 }
 
@@ -80,6 +83,7 @@ const createDataStore = (init: InitialData) =>
       prebookings: [],
       customers: [],
       adminCoupons: [],
+      allReviews: [],
       privateLoaded: false,
 
       /* ----- accounts ----- */
@@ -97,7 +101,7 @@ const createDataStore = (init: InitialData) =>
       },
       logout: async () => {
         await api.logout();
-        set({ user: null, orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], privateLoaded: false });
+        set({ user: null, orders: [], returns: [], enquiries: [], prebookings: [], customers: [], adminCoupons: [], allReviews: [], privateLoaded: false });
       },
       updateAccount: async (patch) => {
         const r = await api.updateAccount(patch);
@@ -139,12 +143,8 @@ const createDataStore = (init: InitialData) =>
         }));
         return order;
       },
-      addReview: async (rev) => {
-        const r = await api.addReview(rev);
-        if (!ok(r)) return false;
-        set((s) => ({ reviews: [r.data, ...s.reviews] }));
-        return true;
-      },
+      // New reviews wait for the admin, so they are not added to the public list here.
+      addReview: async (rev) => ok(await api.addReview(rev)),
       addEnquiry: async (e) => ok(await api.addEnquiry(e)),
       requestReturn: async (orderId, reason) => {
         const r = await api.requestReturn({ orderId, reason });
@@ -238,9 +238,18 @@ const createDataStore = (init: InitialData) =>
         set((s) => ({ prebookings: s.prebookings.filter((p) => p.id !== id) }));
         return true;
       },
+      setReviewStatus: async (id, status) => {
+        const r = await api.setReviewStatus(id, status);
+        if (!ok(r)) return false;
+        set((s) => ({
+          allReviews: s.allReviews.map((x) => (x.id === id ? r.data : x)),
+          reviews: status === "approved" ? [r.data, ...s.reviews.filter((x) => x.id !== id)] : s.reviews.filter((x) => x.id !== id),
+        }));
+        return true;
+      },
       deleteReview: async (id) => {
         if (!ok(await api.deleteReview(id))) return false;
-        set((s) => ({ reviews: s.reviews.filter((r) => r.id !== id) }));
+        set((s) => ({ reviews: s.reviews.filter((r) => r.id !== id), allReviews: s.allReviews.filter((r) => r.id !== id) }));
         return true;
       },
     };

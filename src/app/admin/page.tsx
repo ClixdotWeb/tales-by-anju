@@ -227,6 +227,7 @@ function Notifications({ go }: { go: (t: Tab) => void }) {
   const prebooks = useData((s) => s.prebookings);
   const enquiries = useData((s) => s.enquiries);
   const returns = useData((s) => s.returns);
+  const pendingReviews = useData((s) => s.allReviews.filter((r) => r.status === "pending").length);
   const catalog = useCatalog();
   const low = catalog.filter((b) => b.status === "in_stock" && b.stock <= 10 && b.format !== "eBook");
   const items = [
@@ -235,6 +236,7 @@ function Notifications({ go }: { go: (t: Tab) => void }) {
     { n: low.length, text: "books low on stock (10 or fewer)", tab: "products" as Tab },
     { n: returns.filter((r) => r.status === "Requested").length, text: "return requests", tab: "returns" as Tab },
     { n: enquiries.filter((e) => e.status === "New").length, text: "new enquiries", tab: "enquiries" as Tab },
+    { n: pendingReviews, text: "reviews to approve", tab: "reviews" as Tab },
   ].filter((i) => i.n > 0);
   const total = items.reduce((s, i) => s + i.n, 0);
   return (
@@ -293,6 +295,7 @@ export default function AdminPage() {
   const newEnquiries = useData((s) => s.enquiries.filter((e) => e.status === "New").length);
   const newPreBooks = useData((s) => s.prebookings.filter((p) => p.status === "New").length);
   const openReturns = useData((s) => s.returns.filter((r) => r.status === "Requested").length);
+  const pendingReviews = useData((s) => s.allReviews.filter((r) => r.status === "pending").length);
   const router = useRouter();
   const [tab, setTab] = useState<Tab>("dashboard");
   const [help, setHelp] = useState(false);
@@ -318,7 +321,7 @@ export default function AdminPage() {
     );
 
   const current = TABS.find((t) => t.key === tab)!;
-  const badges: Partial<Record<Tab, number>> = { prebooks: newPreBooks, enquiries: newEnquiries, returns: openReturns, orders: orders.filter((o) => o.status === "Placed").length };
+  const badges: Partial<Record<Tab, number>> = { prebooks: newPreBooks, enquiries: newEnquiries, returns: openReturns, reviews: pendingReviews, orders: orders.filter((o) => o.status === "Placed").length };
   const signOut = async () => { await logout(); router.push("/login"); router.refresh(); };
   const go = (t: Tab) => setTab(t);
   const { cur } = ranges(period);

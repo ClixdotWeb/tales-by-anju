@@ -24,7 +24,7 @@ import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
   DEFAULT_CONTENT, DEFAULT_COUPONS, DEFAULT_SHIPPING, couponDiscount, shippingMethods, stockStatus,
-  PREBOOK_STATUSES, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
+  PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
 
 export type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
@@ -333,22 +333,40 @@ export async function placeOrder(input: PlaceOrderInput) {
 }
 
 /* ================= Customer submissions ================= */
+/**
+ * Reviews come only from signed-in customers (with a confirmed email) who have a Delivered order containing the
+ * book, one per customer per book. They start "pending" and are public only after the admin approves them.
+ */
 export async function addReview(input: { bookId: string; name: string; rating: number; text: string }) {
   return act<Review>(async () => {
+    const me = await getCurrentUser();
+    if (!me) throw new UserError("Please log in to write a review. Reviews are from customers who bought the book.");
+    if (!me.verified) throw new UserError("Please confirm your email address first. We sent you a link when you signed up.");
     await rateLimit("review", 10, 60 * 60_000);
     const bookId = str(input.bookId, "Book", { min: 1, max: 60 });
     const [b] = await db().select({ id: t.books.id }).from(t.books).where(eq(t.books.id, bookId)).limit(1);
     if (!b) throw new UserError("That book no longer exists.");
-    const me = await getCurrentUser();
+    const [bought] = await db().select({ id: t.orders.id }).from(t.orders)
+      .where(and(eq(t.orders.email, me.email), eq(t.orders.status, "Delivered"), sql`${t.orders.data}->'items' @> ${JSON.stringify([{ id: bookId }])}::jsonb`))
+      .limit(1);
+    if (!bought) throw new UserError("Only customers who have received this book can review it.");
+    const [already] = await db().select({ id: t.reviews.id }).from(t.reviews).where(and(eq(t.reviews.userId, me.id), eq(t.reviews.bookId, bookId))).limit(1);
+    if (already) throw new UserError("You've already reviewed this book.");
     const r: Review = {
       id: crypto.randomUUID(), bookId,
-      name: str(input.name, "Name", { max: 60 }) || me?.name || "Reader",
+      name: str(input.name, "Name", { max: 60 }) || me.name,
       rating: int(input.rating, "Rating", 1, 5),
       text: str(input.text, "Review", { min: 10, max: 2000 }),
       date: new Date().toISOString(),
+      status: "pending",
+      verified: true,
     };
-    await db().insert(t.reviews).values({ id: r.id, bookId, data: r });
-    refresh();
+    try {
+      await db().insert(t.reviews).values({ id: r.id, bookId, data: r, userId: me.id, status: "pending", verified: true });
+    } catch (err) {
+      if (dbCode(err) === "23505") throw new UserError("You've already reviewed this book.");
+      throw err;
+    }
     return r;
   });
 }
@@ -718,6 +736,17 @@ export async function deletePreBooking(id: string) {
     await requireAdmin();
     await db().delete(t.prebookings).where(eq(t.prebookings.id, id));
     return null;
+  });
+}
+
+export async function setReviewStatus(id: string, status: ReviewStatus) {
+  return act<Review>(async () => {
+    await requireAdmin();
+    if (!REVIEW_STATUSES.includes(status)) throw new UserError("Unknown status.");
+    const [r] = await db().update(t.reviews).set({ status }).where(eq(t.reviews.id, String(id))).returning();
+    if (!r) throw new UserError("That review no longer exists.");
+    refresh();
+    return { ...r.data, status: r.status, verified: r.verified };
   });
 }
 

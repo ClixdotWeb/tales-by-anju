@@ -31,8 +31,10 @@ export async function getSetting<T>(key: "coupons" | "shipping" | "content", fal
   return (r[0]?.value as T) ?? fallback;
 }
 
-/** Reviews shown to the public. */
-export const publicReview = sql`true`;
+/** Reviews shown to the public: only the ones the admin approved. */
+export const publicReview = eq(t.reviews.status, "approved");
+const reviewCols = { data: t.reviews.data, status: t.reviews.status, verified: t.reviews.verified };
+const toReview = (r: { data: Review; status: Review["status"]; verified: boolean }): Review => ({ ...r.data, status: r.status, verified: r.verified });
 
 /**
  * Social proof is computed, never stored: ratings and review counts from published reviews, "sold" from paid orders.
@@ -63,7 +65,7 @@ async function loadSnapshot(): Promise<Snapshot> {
     getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
     getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
     getSetting<SiteContent>("content", DEFAULT_CONTENT),
-    d.select({ data: t.reviews.data }).from(t.reviews).where(publicReview).orderBy(desc(t.reviews.createdAt)).limit(500),
+    d.select(reviewCols).from(t.reviews).where(publicReview).orderBy(desc(t.reviews.createdAt)).limit(500),
     loadSocialProof(),
   ]);
   return {
@@ -72,7 +74,7 @@ async function loadSnapshot(): Promise<Snapshot> {
     coupons: coupons.filter((c) => c.active),
     shipping,
     content,
-    reviews: reviews.map((r) => r.data),
+    reviews: reviews.map(toReview),
   };
 }
 
@@ -101,17 +103,19 @@ export const toOrder = (r: OrderRow): Order => ({
   paidAt: r.paidAt?.toISOString() ?? null, currency: r.currency, deliveredAt: r.deliveredAt?.toISOString() ?? null,
 });
 
-export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[] };
+export type AdminState = { orders: Order[]; customers: Customer[]; returns: ReturnRequest[]; enquiries: Enquiry[]; prebookings: PreBooking[]; coupons: Coupon[]; allReviews: Review[] };
 
 export async function loadAdminState(): Promise<AdminState> {
   const d = db();
-  const [orders, customers, returns, enquiries, prebookings, coupons] = await Promise.all([
+  const [orders, customers, returns, enquiries, prebookings, coupons, allReviews] = await Promise.all([
     d.select(orderCols).from(t.orders).orderBy(desc(t.orders.createdAt)).limit(2000),
     d.select({ name: t.users.name, email: t.users.email, createdAt: t.users.createdAt }).from(t.users).where(eq(t.users.role, "customer")).orderBy(desc(t.users.createdAt)),
     d.select({ data: t.returns.data }).from(t.returns).orderBy(desc(t.returns.createdAt)),
     d.select({ data: t.enquiries.data }).from(t.enquiries).orderBy(desc(t.enquiries.createdAt)),
     d.select({ data: t.prebookings.data }).from(t.prebookings).orderBy(desc(t.prebookings.createdAt)).limit(2000),
     getSetting<Coupon[]>("coupons", DEFAULT_COUPONS),
+    // Every review whatever its status, newest first, for moderation.
+    d.select(reviewCols).from(t.reviews).orderBy(desc(t.reviews.createdAt)).limit(2000),
   ]);
   return {
     orders: orders.map(toOrder),
@@ -120,6 +124,7 @@ export async function loadAdminState(): Promise<AdminState> {
     enquiries: enquiries.map((r) => r.data),
     prebookings: prebookings.map((r) => r.data),
     coupons,
+    allReviews: allReviews.map(toReview),
   };
 }
 
