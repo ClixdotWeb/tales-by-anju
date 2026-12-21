@@ -6,6 +6,16 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     // Error tracking first, so start-up problems are reported too (does nothing without SENTRY_DSN).
     await (await import("./lib/server/monitoring")).sentry();
+    if (process.env.NODE_ENV === "production" && process.env.CHECKOUT_ENABLED === "true") {
+      // Taking orders without working Stripe settings would create orders nobody can pay for: refuse to start.
+      const { stripeConfigProblems } = await import("./lib/server/stripeConfig");
+      const problems = stripeConfigProblems();
+      if (problems.length) {
+        for (const p of problems) console.error(`[stripe] ${p}`);
+        console.error("[stripe] CHECKOUT_ENABLED=true needs working Stripe settings. Fix them or set CHECKOUT_ENABLED=false. Stopping.");
+        process.exit(1);
+      }
+    }
     if (process.env.NODE_ENV === "production") {
       // Say loudly, in the Coolify log, about settings that would make a live shop quietly misbehave.
       const missing: string[] = [];
