@@ -96,6 +96,9 @@ const ogTag = /<meta property="og:image" content="([^"]+)"/.exec(homeHtml0)?.[1]
 const og = await fetch(new URL(ogTag, BASE));
 check("share image is a 1200×630 PNG", /\/og\.png$/.test(ogTag) && og.status === 200 && og.headers.get("content-type") === "image/png", ogTag);
 
+const robots = await (await fetch(BASE + "/robots.txt")).text();
+check(process.env.SITE_NOINDEX === "true" ? "staging: robots.txt blocks everything" : "production: robots.txt allows the shop and hides private pages", process.env.SITE_NOINDEX === "true" ? /Disallow: \/\s*$/m.test(robots) : /Allow: \//.test(robots) && /Disallow: \/admin/.test(robots) && /Sitemap:/.test(robots), robots);
+
 // --- guests can't use admin actions
 const guest = new Client(rnd());
 for (const [a, args] of [["loadAdmin", []], ["patchBook", ["b1", { price: 1 }]], ["saveCoupon", [{ code: "SMOKE1", label: "x", type: "pct", value: 10, active: true }]], ["setOrderStatus", ["TBA-X", "Cancelled"]], ["setContent", [{ announcements: ["x"], heroTitle: "x", heroSubtitle: "x" }]]])

@@ -14,6 +14,8 @@ export function middleware(req: NextRequest) {
   headers.set("content-security-policy", csp);
   const res = NextResponse.next({ request: { headers } });
   res.headers.set("content-security-policy", csp);
+  // Staging: tell search engines not to index anything (also covered by robots.txt and the page metadata).
+  if (process.env.SITE_NOINDEX === "true") res.headers.set("x-robots-tag", "noindex, nofollow");
   return res;
 }
 

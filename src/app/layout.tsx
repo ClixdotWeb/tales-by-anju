@@ -7,6 +7,7 @@ import HideOnAdmin from "@/components/HideOnAdmin";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import { site, whatsappLink } from "@/lib/site";
+import { siteNoindex } from "@/lib/noindex";
 import { DataProvider } from "@/lib/data";
 import { getSnapshot } from "@/lib/server/data";
 import { getCurrentUser } from "@/lib/server/auth";
@@ -18,7 +19,9 @@ export const dynamic = "force-dynamic";
 const serif = Playfair_Display({ subsets: ["latin"], variable: "--font-serif", display: "swap" });
 const sans = Montserrat({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
-export const metadata: Metadata = {
+export const generateMetadata = (): Metadata => ({
+  // Staging (SITE_NOINDEX=true): no page may be indexed.
+  ...(siteNoindex() ? { robots: { index: false, follow: false } } : {}),
   metadataBase: new URL(site.url),
   title: { default: `${site.name}: Malayalam & English Books Online`, template: `%s | ${site.name}` },
   description: "Tales by Anju is an independent online bookshop for Malayalam and English books, with author-signed copies, pre-orders and worldwide delivery.",
@@ -33,7 +36,7 @@ export const metadata: Metadata = {
     images: [{ url: "/og.png", width: 1200, height: 630, alt: site.name, type: "image/png" }],
   },
   twitter: { card: "summary_large_image", title: site.name, description: site.tagline, images: ["/og.png"] },
-};
+});
 
 export const viewport: Viewport = { themeColor: "#FBF3EA", width: "device-width", initialScale: 1 };
 
