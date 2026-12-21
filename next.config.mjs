@@ -1,33 +1,8 @@
-const isDev = process.env.NODE_ENV !== "production";
-
-/**
- * Where the browser may load things from. Anything not listed here is blocked.
- * 'unsafe-inline' scripts are needed by Next.js's own inline bootstrap code; moving to nonces needs a middleware.
- */
-// Analytics hosts are allowed only when their ids are set at build time (they load only after cookie consent).
-const ga = process.env.NEXT_PUBLIC_GA_ID ? { script: " https://www.googletagmanager.com", connect: " https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com", img: " https://www.google-analytics.com https://www.googletagmanager.com" } : { script: "", connect: "", img: "" };
-// Cloudflare Turnstile (bot check on forms), only when its site key is set at build time.
-const turnstile = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? " https://challenges.cloudflare.com" : "";
-const meta = process.env.NEXT_PUBLIC_META_PIXEL_ID ? { script: " https://connect.facebook.net", connect: " https://www.facebook.com https://connect.facebook.net", img: " https://www.facebook.com" } : { script: "", connect: "", img: "" };
-
-const csp = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${ga.script}${meta.script}${turnstile}`,
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' https://fonts.gstatic.com data:",
-  `img-src 'self' data: blob: https://res.cloudinary.com${ga.img}${meta.img}`,
-  "media-src 'self' https://res.cloudinary.com",
-  `connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com${ga.connect}${meta.connect}${turnstile}`,
-  `frame-src https://maps.google.com https://www.google.com${turnstile}`,
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'self'",
-  ...(isDev ? [] : ["upgrade-insecure-requests"]),
-].join("; ");
+// Pages get a per-request nonce CSP from src/middleware.ts (see src/lib/csp.ts). Everything else (API routes, files)
+// gets this locked-down policy: nothing may run or frame it.
+const API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: csp },
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
@@ -44,7 +19,11 @@ const nextConfig = {
   // Admin image uploads go through server actions.
   experimental: { serverActions: { bodySizeLimit: "6mb" } },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // Not on invoice PDFs: browsers' built-in PDF viewers can be blocked by default-src 'none'.
+      { source: "/api/:path((?!invoices/).*)", headers: [{ key: "Content-Security-Policy", value: API_CSP }] },
+    ];
   },
   images: {
     // Placeholder art is SVG. Remove these two lines once real JPG/WebP covers are added.

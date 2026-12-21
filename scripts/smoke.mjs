@@ -52,6 +52,11 @@ const addr = { name: "Smoke Tester", phone: "+91 90000 11111", line1: "1 Test St
 const home = await fetch(BASE + "/");
 for (const h of ["content-security-policy", "strict-transport-security", "x-content-type-options", "referrer-policy"]) check(`header ${h} present`, !!home.headers.get(h));
 check("X-Powered-By hidden", !home.headers.get("x-powered-by"));
+const scriptSrc = (home.headers.get("content-security-policy") ?? "").split("; ").find((d) => d.startsWith("script-src")) ?? "";
+check("page CSP uses a nonce, no 'unsafe-inline' scripts", /'nonce-[A-Za-z0-9+/=]+'/.test(scriptSrc) && !/unsafe-inline/.test(scriptSrc), scriptSrc);
+check("a new nonce per request", (await fetch(BASE + "/")).headers.get("content-security-policy") !== home.headers.get("content-security-policy"));
+check("API responses get a locked-down CSP", /default-src 'none'/.test((await fetch(BASE + "/api/health")).headers.get("content-security-policy") ?? ""));
+check("…but not invoice PDFs (browser PDF viewers)", !/default-src 'none'/.test((await fetch(BASE + "/api/invoices/INV-2000-000001")).headers.get("content-security-policy") ?? ""));
 // The root loading.tsx makes pages stream, so Next can't change the status to 404 afterwards; it serves the not-found page with noindex instead.
 const nf = await fetch(BASE + "/book/does-not-exist-" + run);
 check("unknown book shows the not-found page and is noindex", nf.status === 404 || /name="robots" content="noindex"/.test(await nf.text()));
