@@ -78,6 +78,13 @@
       "when": 1797852756011,
       "tag": "0010_order_tax",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797852928309,
+      "tag": "0011_invoices",
+      "breakpoints": true
     }
   ]
 }

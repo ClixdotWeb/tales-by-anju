@@ -36,6 +36,8 @@ class Client {
     const line = (await r.text()).split("\n").find((l) => /^1:/.test(l));
     try { return line ? JSON.parse(line.slice(2)) : { ok: false, error: `HTTP ${r.status}` }; } catch { return { ok: false, error: "unreadable response" }; }
   }
+  /** A plain GET with this client's cookies. */
+  get(path) { return fetch(BASE + path, { headers: { Cookie: Object.entries(this.jar).map(([k, v]) => `${k}=${v}`).join("; ") } }); }
 }
 let n = 0; const rnd = () => `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.${++n % 250}`;
 let failed = 0;
@@ -146,6 +148,13 @@ check("checkout.session.completed → paid, Confirmed, payment reference stored"
 const dupe = await webhook("checkout.session.completed", await sessionFor(po), { id: paid1.id });
 check("the same event again is ignored", dupe.status === 200 && dupe.body?.duplicate === true);
 const hist1 = (await admin.call("orderHistory", po.id)).data ?? [];
+const docs1 = (await admin.call("orderDocuments", po.id)).data ?? [];
+const inv1 = docs1.find((d) => d.kind === "invoice");
+check("a paid order gets an invoice with a sequential number", /^INV-\d{4}-\d{6}$/.test(inv1?.number ?? "") && inv1.amountMinor === afterPay.totalMinor, JSON.stringify(docs1));
+const pdf = await admin.get(`/api/invoices/${inv1?.number}`);
+const pdfBytes = Buffer.from(await pdf.arrayBuffer());
+check("the invoice downloads as a PDF for the admin", pdf.status === 200 && pdf.headers.get("content-type") === "application/pdf" && pdfBytes.subarray(0, 5).toString() === "%PDF-");
+check("…and not for anyone else", (await new Client(rnd()).get(`/api/invoices/${inv1?.number}`)).status === 404 && !(await new Client(rnd()).call("orderDocuments", po.id)).ok);
 check("payment logged once in the order history", hist1.filter((h) => h.to === "Confirmed").length === 1);
 const mo = (await order(new Client(rnd()))).data;
 await pay(mo, (s) => ({ ...s, amount_total: s.amount_total - 100 }));
@@ -162,6 +171,8 @@ check("async payment failed → Cancelled", (await admin.call("getOrder", fo.id)
 const charge = (refunded) => ({ id: `ch_${run}`, object: "charge", payment_intent: afterPay.paymentRef, amount: afterPay.totalMinor, amount_refunded: refunded, currency: afterPay.currency.toLowerCase() });
 await webhook("charge.refunded", charge(500));
 const part = (await admin.call("getOrder", po.id)).data;
+const docs2 = (await admin.call("orderDocuments", po.id)).data ?? [];
+check("a refund issues a credit note for the refunded amount", docs2.some((d) => d.kind === "credit_note" && d.amountMinor === 500 && /^CN-\d{4}-\d{6}$/.test(d.number)), JSON.stringify(docs2));
 check("charge.refunded (part) → partially_refunded", part.paymentStatus === "partially_refunded" && part.amountRefundedMinor === 500, JSON.stringify({ p: part.paymentStatus, r: part.amountRefundedMinor }));
 await webhook("charge.refunded", charge(afterPay.totalMinor));
 check("charge.refunded (all) → refunded", (await admin.call("getOrder", po.id)).data.paymentStatus === "refunded");
@@ -391,6 +402,7 @@ if (DATABASE_URL) {
   check("a packed order can't be cancelled by the customer", /being packed|on its way/.test((await buyer.call("cancelMyOrder", cpacked.id)).error ?? ""));
 
   check("bot sign-up was not stored", (await sql`select 1 from subscribers where email = ${`smoke+bot${run}@example.com`}`).length === 0);
+  await sql`delete from invoices where order_id in (select id from orders where email like 'smoke+%@example.com')`;
   await sql`delete from orders where email like 'smoke+%@example.com'`;
   await sql`delete from users where email like 'smoke+%@example.com'`;
   await sql`delete from subscribers where email like 'smoke+%@example.com'`;

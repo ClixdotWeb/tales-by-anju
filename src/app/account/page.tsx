@@ -8,6 +8,7 @@ import clsx from "clsx";
 import { useShop, useHydrated, useUI, useData } from "@/lib/store";
 import { formatPrice } from "@/lib/currency";
 import { cancelMyOrder } from "@/lib/actions";
+import OrderDocuments from "@/components/OrderDocuments";
 import { CUSTOMER_CANCELLABLE } from "@/lib/shop";
 import type { Address, Order, OrderStatus } from "@/lib/types";
 import { EmptyState, PageHero } from "@/components/ui";
@@ -92,6 +93,7 @@ function OrderCard({ o }: { o: Order }) {
       </div>
       <div className="mt-5"><Tracker status={o.status} /></div>
       <button onClick={() => setOpen((v) => !v)} aria-expanded={open} className="mt-4 text-sm font-semibold underline">{open ? "Hide details" : "View details"}</button>
+      {(o.paymentStatus === "paid" || o.paymentStatus === "partially_refunded" || o.paymentStatus === "refunded") && <div className="mt-3"><OrderDocuments orderId={o.id} /></div>}
       <CancelBox o={o} />
       <ReturnBox o={o} />
       {open && (

@@ -8,6 +8,7 @@ import clsx from "clsx";
 import { useCatalog, useCategories, useUI, useData } from "@/lib/store";
 import { formatMinor, formatPrice } from "@/lib/currency";
 import { orderHistory, refundOrder } from "@/lib/actions";
+import OrderDocuments from "@/components/OrderDocuments";
 import { ORDER_TRANSITIONS, isPaidState } from "@/lib/shop";
 import type { Book, Order, OrderStatus, StockStatus } from "@/lib/types";
 import { Play, Trash, Pen, Globe, Logout, Plus, Cart, Bank, Undo, Box, Tag, FileText, Truck, Users, Ticket, StarLine, Chart, Mail, Gear, BookOpen, Home, Search, Bell, Menu, Close } from "@/components/Icons";
@@ -158,6 +159,7 @@ function OrdersTab() {
                   }}
                 />
                 <RefundButton o={o} />
+                {o.paymentStatus && o.paymentStatus !== "pending" && o.paymentStatus !== "failed" && <OrderDocuments orderId={o.id} className="mr-3 mt-1 text-xs font-semibold underline" />}
                 <OrderHistory id={o.id} />
               </td>
             </tr>

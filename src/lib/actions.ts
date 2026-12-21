@@ -22,6 +22,7 @@ import { captureError } from "./server/monitoring";
 import { openCheckoutUrl, startCheckout } from "./server/checkout";
 import { cancelOrder, releaseUnpaidOrder } from "./server/orders";
 import { RefundError, requestRefund } from "./server/payments";
+import { documentsForOrder, issueInvoice } from "./server/invoices";
 import { stripe } from "./server/stripe";
 import { site } from "./site";
 import {
@@ -893,6 +894,18 @@ export async function cancelMyOrder(orderId: string) {
     sendMailLater({ to: done.email, ...orderEmail("Cancelled", done) }, { to: shopInbox(), ...customerCancelShopEmail(done, o.status !== "Placed" && isPaidState(o.paymentStatus)) });
     refresh();
     return done;
+  });
+}
+
+/** Invoice and credit notes of an order (admin, or the customer with a confirmed email). Download at /api/invoices/<number>. */
+export async function orderDocuments(orderId: string) {
+  return act(async () => {
+    const me = await requireUser();
+    const [o] = await db().select({ email: t.orders.email, pay: t.orders.paymentStatus }).from(t.orders).where(eq(t.orders.id, String(orderId))).limit(1);
+    if (!o || !(me.role === "admin" || (me.verified && me.email === o.email))) throw new UserError("We couldn't find that order on your account.");
+    // A paid order always has an invoice: issue it now if the payment webhook couldn't.
+    if (isPaidState(o.pay) || o.pay === "refunded") await issueInvoice(String(orderId));
+    return (await documentsForOrder(String(orderId))).map((d) => ({ ...d, issuedAt: d.issuedAt.toISOString() }));
   });
 }
 

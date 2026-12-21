@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import type { Book, Category, Order, OrderStatus, PaymentStatus } from "../types";
+import type { Book, Category, InvoiceData, Order, OrderStatus, PaymentStatus } from "../types";
 import type { Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ReviewStatus } from "../shop";
 
 const created = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -206,3 +206,30 @@ export const stripeEvents = pgTable(
   },
   (t) => [index("stripe_events_order_idx").on(t.orderId)]
 );
+
+/**
+ * Invoices and credit notes. Numbers are sequential with no gaps per kind and year (taken from invoice_counters inside
+ * the same transaction). `data` is a frozen copy of everything printed (seller details, lines, amounts), so later changes
+ * to the shop never alter an issued document.
+ */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: serial("id").primaryKey(),
+    number: text("number").notNull().unique(),
+    kind: text("kind").$type<"invoice" | "credit_note">().notNull(),
+    orderId: text("order_id").notNull().references(() => orders.id, { onDelete: "restrict" }),
+    /** Credit notes: the invoice they correct. */
+    invoiceNumber: text("invoice_number"),
+    amountMinor: integer("amount_minor").notNull(),
+    currency: text("currency").notNull(),
+    data: jsonb("data").$type<InvoiceData>().notNull(),
+    issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("invoices_order_idx").on(t.orderId)]
+);
+
+export const invoiceCounters = pgTable("invoice_counters", {
+  key: text("key").primaryKey(),
+  last: integer("last").notNull().default(0),
+});

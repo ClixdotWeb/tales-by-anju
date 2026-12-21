@@ -14,7 +14,8 @@ export function checkoutSessionParams(o: Order, opts: { siteUrl: string; couponI
     client_reference_id: o.id,
     customer_email: o.email,
     metadata: { orderId: o.id },
-    payment_intent_data: { metadata: { orderId: o.id }, description: `Tales by Anju order ${o.id}` },
+    // receipt_email: Stripe emails its own payment receipt too (also turn on "Successful payments" receipts in the dashboard).
+    payment_intent_data: { metadata: { orderId: o.id }, description: `Tales by Anju order ${o.id}`, receipt_email: o.email },
     line_items: o.items.map((i) => ({
       quantity: i.qty,
       price_data: { currency, unit_amount: Math.round(i.price * 100), product_data: { name: i.title.slice(0, 250), metadata: { bookId: i.id } }, ...(opts.tax ? { tax_behavior: "exclusive" as const } : {}) },

@@ -109,3 +109,21 @@ export interface User {
   /** Has confirmed their email address (accounts only; orders stay hidden until then). */
   verified?: boolean;
 }
+
+/** Everything printed on an invoice or credit note, frozen when it is issued. Amounts in minor units. */
+export interface InvoiceData {
+  seller: { name: string; address: string; taxId: string; email: string };
+  buyer: { name: string; email: string; address: string[] };
+  orderId: string;
+  orderDate: string;
+  lines: { description: string; hsn: string; qty: number; unitMinor: number; totalMinor: number }[];
+  subtotalMinor: number;
+  discountMinor: number;
+  shippingMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  taxNote: string;
+  paymentRef: string | null;
+  /** Credit notes only. */
+  reason?: string;
+}

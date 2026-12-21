@@ -10,6 +10,7 @@ import { toOrder, orderCols } from "./data";
 import { sendMailLater, shopInbox } from "./mail";
 import { orderEmail, orderShopEmail, paymentIssueShopEmail, refundEmail } from "./emailTemplates";
 import { captureError } from "./monitoring";
+import { issueCreditNote, issueInvoice } from "./invoices";
 
 /** Orders paid by an asynchronous method (bank debit etc.) get this long before the cleanup job gives up on them. */
 const ASYNC_PAYMENT_DAYS = 10;
@@ -54,6 +55,7 @@ export async function markPaid(session: Stripe.Checkout.Session): Promise<string
   });
   if (outcome.kind === "paid") {
     const o = outcome.order;
+    await issueInvoice(o.id).catch((e) => { console.error("[invoice]", (e as Error).message); captureError(e, { kind: "invoice" }); });
     sendMailLater({ to: o.email, ...orderEmail("Confirmed", o) }, { to: shopInbox(), replyTo: o.email, ...orderShopEmail(o) });
   } else if (outcome.kind === "mismatch") {
     await flag(orderId, outcome.status, `Payment NOT accepted: amount or currency doesn't match (${outcome.detail}). Check in Stripe and refund if needed.`);
@@ -109,6 +111,7 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<string | n
       if (c.amount_refunded > before) {
         await logOrderNote(o.id, o.status, `Refund recorded by Stripe: ${(c.amount_refunded - before) / 100} ${c.currency.toUpperCase()} (total refunded ${c.amount_refunded / 100})`);
         sendMailLater({ to: o.email, ...refundEmail(o, c.amount_refunded - before, state === "refunded") });
+        await issueCreditNote(o.id, c.amount_refunded - before, state === "refunded" ? "Full refund" : "Partial refund").catch((e) => { console.error("[credit note]", (e as Error).message); captureError(e, { kind: "credit-note" }); });
       }
       return o.id;
     }
