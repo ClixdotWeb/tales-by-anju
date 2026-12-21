@@ -83,6 +83,8 @@ export const orders = pgTable(
     total: integer("total").notNull(),
     data: jsonb("data").$type<Order>().notNull(),
     createdAt: created(),
+    /** The amount charged, in integer minor units of `currency` (pence, cents, paise). `total` is the old whole-unit column. */
+    totalMinor: integer("total_minor").notNull().default(0),
     /** Only a verified gateway webhook may set "paid". Every order starts "pending". */
     paymentStatus: text("payment_status").$type<PaymentStatus>().notNull().default("pending"),
     paymentProvider: text("payment_provider"),

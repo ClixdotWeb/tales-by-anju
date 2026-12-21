@@ -14,6 +14,7 @@ import type { Snapshot } from "./server/data";
 import type { Book, Category, Order, OrderStatus, User } from "./types";
 import type { Coupon, Customer, Enquiry, EnquiryStatus, PreBookStatus, PreBooking, ReturnRequest, ReturnStatus, Review, ReviewStatus, ShippingRates, SiteContent } from "./shop";
 import { useUI } from "./store";
+import { setClientCurrency } from "./currency";
 
 export type InitialData = Snapshot & { user: User | null };
 
@@ -261,6 +262,8 @@ const createDataStore = (init: InitialData) =>
 const Ctx = createContext<StoreApi<DataState> | null>(null);
 
 export function DataProvider({ initial, children }: { initial: InitialData; children: React.ReactNode }) {
+  // Prices are formatted in the shop currency the server rendered with, before any child renders.
+  setClientCurrency(initial.currency);
   const ref = useRef<StoreApi<DataState>>(null);
   if (!ref.current) ref.current = createDataStore(initial);
   // When the server sends fresher data (e.g. after a change), take the new catalogue and settings.

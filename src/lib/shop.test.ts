@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, couponDiscount, couponProblem, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -9,8 +9,9 @@ const pct: Coupon = normalizeCoupon({ code: "TALES10", label: "", type: "pct", v
 const flat: Coupon = normalizeCoupon({ code: "WELCOME50", label: "", type: "flat", value: 50, active: true });
 const ship: Coupon = normalizeCoupon({ code: "FREESHIP", label: "", type: "ship", value: 0, active: true });
 
-test("percentage coupon rounds to whole rupees", () => {
-  assert.equal(couponDiscount(pct, 499), 50); // 49.9 -> 50
+test("percentage coupon is exact to the penny/paisa", () => {
+  assert.equal(couponDiscount(pct, 499), 49.9);
+  assert.equal(couponDiscount(pct, 12.99), 1.3); // 129.9 minor -> 130
   assert.equal(couponDiscount(pct, 100), 10);
 });
 test("flat coupon never exceeds the subtotal", () => {
@@ -62,7 +63,7 @@ test("minimum order, dates and usage limits are enforced", () => {
   const now = new Date("2027-01-15T12:00:00Z");
   const c = normalizeCoupon({ ...pct, minOrder: 500, startsAt: "2027-01-10T00:00:00Z", expiresAt: "2027-01-20T00:00:00Z", maxUsesTotal: 3, maxUsesPerUser: 1 });
   assert.equal(couponProblem(c, { subtotal: 600, now }), null);
-  assert.match(couponProblem(c, { subtotal: 499, now })!, /at least ₹500/);
+  assert.match(couponProblem(c, { subtotal: 499, now })!, /at least 500\.00/);
   assert.match(couponProblem(c, { subtotal: 600, now: new Date("2027-01-09T00:00:00Z") })!, /isn't active yet/);
   assert.match(couponProblem(c, { subtotal: 600, now: new Date("2027-01-21T00:00:00Z") })!, /expired/);
   assert.match(couponProblem(c, { subtotal: 600, now, usedTotal: 3 })!, /used up/);
@@ -93,4 +94,18 @@ test("order status can only move along the allowed path", () => {
     assert.equal(canTransition(from, to), true, `${from} → ${to}`);
   for (const [from, to] of [["Placed", "Shipped"], ["Placed", "Delivered"], ["Shipped", "Cancelled"], ["Delivered", "Cancelled"], ["Delivered", "Placed"], ["Shipped", "Packed"], ["Cancelled", "Delivered"], ["Placed", "Placed"], ["Nope", "Placed"]])
     assert.equal(canTransition(from, to), false, `${from} → ${to}`);
+});
+
+test("order amounts are integer minor units computed from catalogue prices", () => {
+  const r = priceOrder({ lines: [{ price: 12.99, qty: 2 }, { price: 5.5, qty: 1 }], coupon: pct, country: "India", methodId: "std" });
+  assert.deepEqual(r.amounts, { subtotal: 3148, discount: 315, shipping: 4900, tax: 0, total: 3148 - 315 + 4900 });
+  for (const v of Object.values(r.amounts)) assert.ok(Number.isInteger(v));
+  const free = priceOrder({ lines: [{ price: 999, qty: 1 }], country: "India", methodId: "std" });
+  assert.equal(free.amounts.shipping, 0, "free standard shipping at the threshold");
+  const digital = priceOrder({ lines: [{ price: 10, qty: 1 }], country: "Canada", methodId: "exp", allDigital: true });
+  assert.equal(digital.amounts.shipping, 0);
+  const shipCoupon = priceOrder({ lines: [{ price: 10, qty: 1 }], coupon: ship, country: "India", methodId: "std" });
+  assert.equal(shipCoupon.amounts.shipping, 0);
+  assert.equal(shipCoupon.shippingBeforeCoupon, 4900);
+  assert.equal(couponDiscountMinor(flat, 3000), 3000, "flat discount never exceeds the subtotal");
 });

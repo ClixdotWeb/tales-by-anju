@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import clsx from "clsx";
 import type { Book } from "@/lib/types";
 import { useCatalog, useCategories, useShop, useUI, useData } from "@/lib/store";
-import { formatPrice } from "@/lib/currency";
+import { currencySymbol, formatPrice } from "@/lib/currency";
 import Select from "../Select";
 import { resizeImage } from "@/lib/image";
 import { Plus, Trash } from "../Icons";
@@ -96,7 +96,7 @@ export default function AddBookForm() {
   const field = (k: keyof F, label: string, opts: { type?: string; wide?: boolean; placeholder?: string } = {}) => (
     <div className={opts.wide ? "sm:col-span-2" : undefined}>
       <label htmlFor={`nb-${k}`} className="label">{label}</label>
-      <input id={`nb-${k}`} type={opts.type ?? "text"} min={opts.type === "number" ? 0 : undefined} placeholder={opts.placeholder} value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} className={clsx("input", errors[k] && "border-[#B23A3A]")} />
+      <input id={`nb-${k}`} type={opts.type ?? "text"} min={opts.type === "number" ? 0 : undefined} step={opts.type === "number" ? "any" : undefined} placeholder={opts.placeholder} value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} className={clsx("input", errors[k] && "border-[#B23A3A]")} />
       {errors[k] && <p className="mt-1 text-xs text-[#7A2E2E]">{errors[k]}</p>}
     </div>
   );
@@ -127,8 +127,8 @@ export default function AddBookForm() {
         </Section>
 
         <Section n={2} title="Price & stock">
-          {field("price", "Price (₹)", { type: "number", placeholder: "e.g. 399" })}
-          {field("compareAt", "Regular price (₹, optional)", { type: "number", placeholder: "Shows a discount" })}
+          {field("price", `Price (${currencySymbol()})`, { type: "number", placeholder: "e.g. 399" })}
+          {field("compareAt", `Regular price (${currencySymbol()}, optional)`, { type: "number", placeholder: "Shows a discount" })}
           {field("stock", "Stock", { type: "number" })}
         </Section>
 
@@ -195,7 +195,7 @@ export default function AddBookForm() {
             {f.titleEn.trim() && f.title.trim() && <p className="truncate text-xs italic text-muted">{f.titleEn}</p>}
             <p className="truncate text-xs text-muted">{f.author.trim() || "Author"}</p>
             <p className="mt-2 flex items-baseline gap-2">
-              <span className="font-bold">{f.price ? formatPrice(Number(f.price)) : "₹—"}</span>
+              <span className="font-bold">{f.price ? formatPrice(Number(f.price)) : "—"}</span>
               {f.compareAt && Number(f.compareAt) > Number(f.price) && <s className="text-xs text-muted">{formatPrice(Number(f.compareAt))}</s>}
             </p>
             <p className="mt-1 text-xs text-muted">{CAT_OPTIONS.find((c) => c.value === f.category)?.label} · {f.language} · {f.format}</p>

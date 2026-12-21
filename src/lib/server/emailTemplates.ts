@@ -1,4 +1,5 @@
 import { site } from "../site";
+import { formatMoney, shopCurrency } from "../currency";
 import { cdn } from "../cdn";
 import type { Order, OrderStatus } from "../types";
 import type { Enquiry, PreBooking, PreBookStatus, ReturnRequest } from "../shop";
@@ -22,7 +23,8 @@ export const esc = (s: unknown) =>
   String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 /** Escapes and keeps the line breaks people typed (messages, notes, addresses). */
 export const escLines = (s: unknown) => esc(s).replace(/\r?\n/g, "<br>");
-export const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
+/** An amount in the given currency (an order's own currency; the shop currency otherwise). */
+export const inr = (n: number, currency?: string) => formatMoney(n, currency ?? shopCurrency());
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || "reader";
 const url = (path: string) => site.url.replace(/\/$/, "") + path;
 const LABEL = `font:700 12px ${SANS};color:${C.goldDark};letter-spacing:2px;text-transform:uppercase;`;
@@ -152,16 +154,16 @@ function addressLines(o: Order) {
   const a = o.address;
   return [a.name, a.line1, a.line2, [a.city, a.state, a.postcode].filter(Boolean).join(", "), a.country].filter(Boolean) as string[];
 }
-const orderItems = (o: Order): ItemRow[] => o.items.map((i) => ({ title: i.title, sub: `Qty ${i.qty} × ${inr(i.price)}`, amount: inr(i.price * i.qty) }));
+const orderItems = (o: Order): ItemRow[] => o.items.map((i) => ({ title: i.title, sub: `Qty ${i.qty} × ${inr(i.price, o.currency)}`, amount: inr(i.price * i.qty, o.currency) }));
 const orderTotals = (o: Order): TotalRow[] => [
-  { label: "Subtotal", value: inr(o.subtotal) },
-  ...(o.discount ? [{ label: "Discount", value: "−" + inr(o.discount) }] : []),
-  { label: "Shipping", value: o.shipping ? inr(o.shipping) : "Free" },
-  { label: "Total", value: inr(o.total), strong: true },
+  { label: "Subtotal", value: inr(o.subtotal, o.currency) },
+  ...(o.discount ? [{ label: "Discount", value: "−" + inr(o.discount, o.currency) }] : []),
+  { label: "Shipping", value: o.shipping ? inr(o.shipping, o.currency) : "Free" },
+  { label: "Total", value: inr(o.total, o.currency), strong: true },
 ];
-const textItems = (o: Order) => o.items.map((i) => `  • ${i.title} × ${i.qty}: ${inr(i.price * i.qty)}`).join("\n");
+const textItems = (o: Order) => o.items.map((i) => `  • ${i.title} × ${i.qty}: ${inr(i.price * i.qty, o.currency)}`).join("\n");
 const textTotals = (o: Order) =>
-  [`Subtotal: ${inr(o.subtotal)}`, o.discount ? `Discount: -${inr(o.discount)}` : "", `Shipping: ${o.shipping ? inr(o.shipping) : "Free"}`, `Total: ${inr(o.total)}`].filter(Boolean).join("\n");
+  [`Subtotal: ${inr(o.subtotal, o.currency)}`, o.discount ? `Discount: -${inr(o.discount, o.currency)}` : "", `Shipping: ${o.shipping ? inr(o.shipping, o.currency) : "Free"}`, `Total: ${inr(o.total, o.currency)}`].filter(Boolean).join("\n");
 const isCod = (o: Order) => /cash on delivery/i.test(o.paymentMethod);
 
 /* ================= Customer: order emails ================= */
@@ -197,7 +199,7 @@ const ORDER_COPY: Record<OrderKind, { subject: (id: string) => string; preview: 
 function refundNote(o: Order) {
   return isCod(o)
     ? "This order was cash on delivery, so nothing was charged and no refund is needed."
-    : `If you've already paid, your refund of ${inr(o.total)} will go back to your original payment method within 5–7 business days.`;
+    : `If you've already paid, your refund of ${inr(o.total, o.currency)} will go back to your original payment method within 5–7 business days.`;
 }
 
 export function orderEmail(kind: OrderKind, o: Order): Email {
@@ -228,14 +230,14 @@ export function orderEmail(kind: OrderKind, o: Order): Email {
 
 /* ================= Shop: new order ================= */
 export function orderShopEmail(o: Order): Email {
-  const subject = `New order ${o.id}: ${inr(o.total)} from ${o.address.name}`;
+  const subject = `New order ${o.id}: ${inr(o.total, o.currency)} from ${o.address.name}`;
   const addr = addressLines(o);
   const html = layout({
     subject,
-    preview: `${o.items.reduce((n, i) => n + i.qty, 0)} book(s), ${inr(o.total)}, ${o.paymentMethod}`,
+    preview: `${o.items.reduce((n, i) => n + i.qty, 0)} book(s), ${inr(o.total, o.currency)}, ${o.paymentMethod}`,
     signoff: false,
     sections: [
-      heading(`New order ${o.id}`, `${inr(o.total)} from ${o.address.name}`, esc(`Placed ${new Date(o.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} (IST).`)),
+      heading(`New order ${o.id}`, `${inr(o.total, o.currency)} from ${o.address.name}`, esc(`Placed ${new Date(o.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })} (IST).`)),
       panel(itemsTable(orderItems(o), orderTotals(o))),
       infoBlock([
         { label: "Customer", html: `${esc(o.address.name)}<br><a href="mailto:${esc(o.email)}" style="color:${C.goldDark};">${esc(o.email)}</a><br>${esc(o.address.phone)}` },

@@ -1,4 +1,5 @@
 "use client";
+import { currencySymbol } from "@/lib/currency";
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
@@ -38,6 +39,8 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
     if (errors[k]) setErrors((er) => ({ ...er, [k]: undefined }));
   };
   const n = (v: string) => Math.max(0, Math.round(Number(v)));
+  /** Money keeps pence/cents. */
+  const m = (v: string) => Math.max(0, Math.round(Number(v) * 100) / 100);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,7 +57,7 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
     const saved = await patch(book.id, {
       title: f.title.trim(), titleEn: f.titleEn.trim() || null, author: f.author.trim(), authorSlug: slugify(f.author),
       category: f.category, language: f.language as Book["language"], format: f.format as Book["format"],
-      price: n(f.price), compareAt: f.compareAt ? n(f.compareAt) : null, stock: n(f.stock), status: f.status,
+      price: m(f.price), compareAt: f.compareAt ? m(f.compareAt) : null, stock: n(f.stock), status: f.status,
       pages: f.pages ? n(f.pages) : book.pages, publisher: f.publisher.trim(), isbn: f.isbn.trim() || "Not listed",
       description: f.description.trim(), descriptionMl: f.descriptionMl.trim() || null,
     });
@@ -66,7 +69,7 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
   const field = (k: keyof Form, label: string, type = "text", wide = false) => (
     <div className={wide ? "sm:col-span-2" : undefined}>
       <label htmlFor={`eb-${k}`} className="label">{label}</label>
-      <input id={`eb-${k}`} type={type} min={type === "number" ? 0 : undefined} value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} className="input" />
+      <input id={`eb-${k}`} type={type} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} value={f[k]} onChange={set(k)} aria-invalid={!!errors[k]} className="input" />
       {errors[k] && <p className="mt-1 text-xs text-[#7A2E2E]">{errors[k]}</p>}
     </div>
   );
@@ -100,8 +103,8 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
             <label htmlFor="eb-format" className="label">Format</label>
             <Select id="eb-format" value={f.format} options={["Paperback", "Hardcover", "eBook"]} onChange={(v) => setF({ ...f, format: v })} />
           </div>
-          {field("price", "Price (₹)", "number")}
-          {field("compareAt", "Regular price (₹, for discount)", "number")}
+          {field("price", `Price (${currencySymbol()})`, "number")}
+          {field("compareAt", `Regular price (${currencySymbol()}, for discount)`, "number")}
           {field("stock", "Stock", "number")}
           <div>
             <label htmlFor="eb-status" className="label">Status</label>

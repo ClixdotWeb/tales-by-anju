@@ -94,6 +94,9 @@ check("stock untouched by rejected orders", (await stockNow()) === 3, String(awa
 const good = await order(new Client(rnd()));
 check("normal order accepted, total from the database (₹100 + ₹49 shipping)", good.ok && good.data.total === 149, JSON.stringify(good));
 const claimed = await order(new Client(rnd()), { paymentMethod: "Paid in full" });
+check("order amounts are stored as integer minor units with the shop currency", good.data?.amounts?.total === 14900 && good.data?.amounts?.subtotal === 10000 && good.data?.currency === (process.env.SHOP_CURRENCY || "INR"), JSON.stringify(good.data?.amounts));
+const homeCur = await (await fetch(BASE + "/")).text();
+check("no currency switcher or indicative conversions on the site", !/aria-label="Currency"|amounts are estimates/.test(homeCur));
 check("new orders start with payment status 'pending'", good.data?.paymentStatus === "pending" && good.data?.currency === "INR", JSON.stringify(good.data?.paymentStatus));
 for (const st of ["Packed", "Shipped", "Delivered"]) await admin.call("setOrderStatus", good.data.id, st);
 const delivered = await admin.call("getOrder", good.data.id);

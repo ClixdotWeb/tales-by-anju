@@ -4,7 +4,6 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import { useMemo } from "react";
 import type { Address, Book, CartItem, Category } from "./types";
-import type { Currency } from "./currency";
 import { couponDiscount, type PublicCoupon } from "./shop";
 import { useData } from "./data";
 
@@ -23,7 +22,6 @@ interface ShopState {
   wishlist: string[];
   compare: string[];
   recent: string[];
-  currency: Currency;
   /** A code the server has checked (with what it gives). Checked again when the order is placed. */
   coupon: PublicCoupon | null;
   orderNote: string;
@@ -39,7 +37,6 @@ interface ShopState {
   toggleCompare: (id: string) => "added" | "removed" | "full";
   removeCompare: (id: string) => void;
   pushRecent: (id: string) => void;
-  setCurrency: (c: Currency) => void;
   setCoupon: (c: PublicCoupon | null) => void;
   setOrderNote: (n: string) => void;
   saveAddress: (a: Omit<Address, "id"> & { id?: string }) => void;
@@ -48,7 +45,7 @@ interface ShopState {
   closeAnnouncement: () => void;
 }
 
-const LOCAL_KEYS = ["cart", "wishlist", "compare", "recent", "currency", "coupon", "orderNote", "addresses", "cookieConsent", "announcementClosed"] as const;
+const LOCAL_KEYS = ["cart", "wishlist", "compare", "recent", "coupon", "orderNote", "addresses", "cookieConsent", "announcementClosed"] as const;
 
 export const useShop = create<ShopState>()(
   persist(
@@ -57,7 +54,6 @@ export const useShop = create<ShopState>()(
       wishlist: [],
       compare: [],
       recent: [],
-      currency: "INR",
       coupon: null,
       orderNote: "",
       addresses: [],
@@ -92,7 +88,6 @@ export const useShop = create<ShopState>()(
       },
       removeCompare: (id) => set((s) => ({ compare: s.compare.filter((x) => x !== id) })),
       pushRecent: (id) => set((s) => ({ recent: [id, ...s.recent.filter((x) => x !== id)].slice(0, 12) })),
-      setCurrency: (currency) => set({ currency }),
       setCoupon: (coupon) => set({ coupon }),
       setOrderNote: (orderNote) => set({ orderNote }),
       saveAddress: (a) =>
@@ -106,7 +101,7 @@ export const useShop = create<ShopState>()(
     }),
     {
       name: "tales-by-anju",
-      version: 3,
+      version: 4,
       storage: createJSONStorage(() => localStorage),
       skipHydration: true, // rehydrated in <Providers/> after mount to avoid SSR mismatches
       partialize: (s) => Object.fromEntries(LOCAL_KEYS.map((k) => [k, s[k]])) as Partial<ShopState>,

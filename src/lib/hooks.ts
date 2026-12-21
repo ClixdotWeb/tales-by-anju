@@ -1,15 +1,13 @@
 "use client";
 
 import { useCallback } from "react";
-import { useShop, useUI, useHydrated } from "./store";
+import { useShop, useUI } from "./store";
 import { formatPrice } from "./currency";
 import type { Book } from "./types";
 
+/** Formats an amount in the shop currency (one currency for everyone; no indicative conversions). */
 export function usePrice() {
-  const currency = useShop((s) => s.currency);
-  const hydrated = useHydrated((s) => s.hydrated);
-  // Before hydration render INR so server/client markup match.
-  return useCallback((inr: number) => formatPrice(inr, hydrated ? currency : "INR"), [currency, hydrated]);
+  return useCallback((amount: number) => formatPrice(amount), []);
 }
 
 export function useCartActions() {

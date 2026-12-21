@@ -73,6 +73,8 @@ export interface Order {
   discount: number;
   shipping: number;
   total: number;
+  /** Authoritative amounts in integer minor units of `currency` (orders from before this field only have the major-unit fields). */
+  amounts?: { subtotal: number; discount: number; shipping: number; tax: number; total: number };
   currency: string;
   paymentMethod: string;
   shippingMethod: string;

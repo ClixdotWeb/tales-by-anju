@@ -50,6 +50,13 @@
       "when": 1797849057081,
       "tag": "0006_order_events",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797851094911,
+      "tag": "0007_order_minor_amounts",
+      "breakpoints": true
     }
   ]
 }

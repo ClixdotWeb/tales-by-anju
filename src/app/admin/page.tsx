@@ -69,7 +69,7 @@ function BooksTab({ onAdd }: { onAdd: () => void }) {
       <div className="card overflow-x-auto">
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-page/60 text-left text-xs uppercase tracking-wider text-muted">
-            <tr><th className="p-3">Book</th><th className="p-3">Category</th><th className="p-3">Price ₹</th><th className="p-3">Regular ₹</th><th className="p-3">Stock</th><th className="p-3">Status</th><th className="p-3 text-right">Actions</th></tr>
+            <tr><th className="p-3">Book</th><th className="p-3">Category</th><th className="p-3">Price</th><th className="p-3">Regular ₹</th><th className="p-3">Stock</th><th className="p-3">Status</th><th className="p-3 text-right">Actions</th></tr>
           </thead>
           <tbody className="divide-y divide-ink/10">
             {list.map((b) => (

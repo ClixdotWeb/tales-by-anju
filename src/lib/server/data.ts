@@ -4,6 +4,7 @@ import { db, dbUsable } from "./db";
 import * as t from "./schema";
 import type { Book, Category, Order } from "../types";
 import { seedBooks, seedCategories } from "../seed";
+import { shopCurrency, type ShopCurrency } from "../currency";
 import {
   DEFAULT_CONTENT, DEFAULT_SHIPPING, normalizeCoupon,
   type Coupon, type Customer, type Enquiry, type PreBooking, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
@@ -13,6 +14,8 @@ export const STORE_TAG = "store";
 
 /** Everything every visitor needs: the catalogue and public shop settings. Coupon codes are NOT in here: they are checked one at a time on the server. */
 export type Snapshot = {
+  /** SHOP_CURRENCY: every price on the site is in this currency. */
+  currency: ShopCurrency;
   books: Book[];
   categories: Category[];
   shipping: ShippingRates;
@@ -22,7 +25,7 @@ export type Snapshot = {
 
 /** Used when no database is configured yet: the starting catalogue, read-only. */
 const FALLBACK: Snapshot = {
-  books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
+  currency: "INR", books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
 };
 
 export async function getSetting<T>(key: "coupons" | "shipping" | "content", fallback: T): Promise<T> {
@@ -85,6 +88,7 @@ async function loadSnapshot(): Promise<Snapshot> {
     loadSocialProof(),
   ]);
   return {
+    currency: shopCurrency(),
     books: books.map((r) => ({ ...r.data, ...(proof.rating.get(r.data.id) ?? { rating: 0, reviewCount: 0 }), sold: proof.sold.get(r.data.id) ?? 0 })),
     categories: categories.map((r) => r.data),
     shipping,
@@ -97,12 +101,13 @@ const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [ST
 
 /** Cached catalogue; admin changes clear the cache straight away. */
 export async function getSnapshot(): Promise<Snapshot> {
-  if (!dbUsable()) return FALLBACK;
+  if (!dbUsable()) return { ...FALLBACK, currency: shopCurrency() };
   try {
-    return await cachedSnapshot();
+    // The currency is read per request (it's an env setting, not shop data), so a cached catalogue never carries a stale one.
+    return { ...(await cachedSnapshot()), currency: shopCurrency() };
   } catch (e) {
     console.error("[db] Couldn't load the catalogue, showing the starting catalogue instead:", (e as Error).message);
-    return FALLBACK;
+    return { ...FALLBACK, currency: shopCurrency() };
   }
 }
 

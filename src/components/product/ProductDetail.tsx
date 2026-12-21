@@ -7,7 +7,9 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import { motion, AnimatePresence } from "framer-motion";
 import type { Book } from "@/lib/types";
-import { deliveryEstimate, useCategory, useBook, useCatalog, useShop, useUI, useHydrated } from "@/lib/store";
+import { deliveryEstimate, useCategory, useBook, useCatalog, useShop, useUI, useHydrated, useData } from "@/lib/store";
+import { shippingRateLines } from "@/lib/shop";
+import { formatPrice } from "@/lib/currency";
 import { useCartActions, usePrice } from "@/lib/hooks";
 import { whatsappLink, site } from "@/lib/site";
 import { Badges, BookTitle, Breadcrumbs, Price, QtyStepper, SectionHeading, Stars } from "../ui";
@@ -77,6 +79,7 @@ function ImageGallery({ book }: { book: Book }) {
 const TABS = ["Description", "Details", "Reviews", "Shipping & returns"] as const;
 
 function Tabs({ book }: { book: Book }) {
+  const shippingRates = useData((s) => s.shipping);
   const [tab, setTab] = useState<(typeof TABS)[number]>("Description");
   const cat = useCategory(book.category);
   return (
@@ -122,9 +125,7 @@ function Tabs({ book }: { book: Book }) {
           {tab === "Shipping & returns" && (
             <>
               <ul>
-                <li>India: free standard shipping on orders over ₹999, otherwise ₹49. Express: ₹129.</li>
-                <li>United Kingdom: from ₹899 (about £8), delivered in 7–12 business days.</li>
-                <li>Rest of world: from ₹1,199, delivered in 8–14 business days.</li>
+                {shippingRateLines(shippingRates, formatPrice).map((t) => <li key={t}>{t}</li>)}
                 <li>Pre-orders ship on release day. eBooks are delivered instantly by email.</li>
               </ul>
               <p>Received a damaged or wrong book? Tell us within 7 days for a free replacement or a full refund. <Link href="/policies/returns" className="underline">Read our returns policy</Link>.</p>

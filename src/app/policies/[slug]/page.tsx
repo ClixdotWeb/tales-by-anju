@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PageHero } from "@/components/ui";
 import { policies, site } from "@/lib/site";
+import { getSnapshot } from "@/lib/server/data";
+import { shippingRateLines } from "@/lib/shop";
+import { formatPrice } from "@/lib/currency";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -9,12 +12,7 @@ type Props = { params: Promise<{ slug: string }> };
 const CONTENT: Record<string, { h: string; p?: string[]; ul?: string[] }[]> = {
   shipping: [
     { h: "Processing time", p: ["In-stock orders are packed and dispatched within 1–2 business days. Pre-orders ship on the book's release day. eBooks are emailed straight away."] },
-    { h: "Rates & delivery times", ul: [
-      "India Standard: ₹49, free on orders over ₹999 (3–6 business days)",
-      "India Express: ₹129 (1–3 business days)",
-      "United Kingdom: from ₹899 (7–12 business days)",
-      "Rest of the world: from ₹1,199 (8–14 business days)",
-    ] },
+    { h: "Rates & delivery times", ul: ["$RATES"] },
     { h: "Tracking", p: ["You'll get a tracking link by email and WhatsApp as soon as your parcel leaves our store."] },
     { h: "Customs & duties", p: ["International orders may be charged import duties by the destination country. These are paid by the customer."] },
   ],
@@ -58,6 +56,8 @@ export default async function PolicyPage({ params }: Props) {
   const policy = policies.find((p) => p.slug === slug);
   const content = CONTENT[slug];
   if (!policy || !content) notFound();
+  // Shipping rates come from the live settings, in the shop currency.
+  const rates = shippingRateLines((await getSnapshot()).shipping, (n) => formatPrice(n));
   return (
     <>
       <PageHero title={policy.title} eyebrow="Help & policies" crumbs={[{ label: policy.title }]}>
@@ -69,7 +69,7 @@ export default async function PolicyPage({ params }: Props) {
             <section key={s.h}>
               <h2>{s.h}</h2>
               {s.p?.map((t) => <p key={t}>{t}</p>)}
-              {s.ul && <ul>{s.ul.map((t) => <li key={t}>{t}</li>)}</ul>}
+              {s.ul && <ul>{(s.ul[0] === "$RATES" ? rates : s.ul).map((t) => <li key={t}>{t}</li>)}</ul>}
             </section>
           ))}
         </div>

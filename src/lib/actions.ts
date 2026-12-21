@@ -12,6 +12,7 @@ import { db } from "./server/db";
 import * as t from "./server/schema";
 import { UserError, createSession, destroySession, emailLink, findEmailToken, getCurrentUser, issueEmailToken, rateLimit, rateLimitAll, requireAdmin, requireUser, requireVerifiedUser, isHttps } from "./server/auth";
 import { AWAITING_PAYMENT, checkoutEnabled, randomId } from "./payment";
+import { formatMoney, fromMinor, roundMoney, shopCurrency } from "./currency";
 import { hashPassword, verifyPassword } from "./server/password";
 import { MAX_PASSWORD, MIN_PASSWORD, minPasswordFor } from "./passwordRules";
 import { STORE_TAG, couponUses, getSetting, loadAdminState, loadCoupons, loadCustomerState, orderCols, toOrder, type AdminState } from "./server/data";
@@ -25,7 +26,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, couponDiscount, couponProblem, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -62,6 +63,12 @@ const int = (v: unknown, field: string, min = 0, max = 10_000_000) => {
   return n;
 };
 const newId = (prefix: string) => randomId(prefix, crypto.randomBytes(8));
+/** An amount in major units of the shop currency, rounded to whole pence/cents/paise. */
+const money = (v: unknown, field: string, min = 0, max = 10_000_000) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) throw new UserError(`${field} must be an amount from ${min} to ${max}.`);
+  return roundMoney(n);
+};
 /** Compared against when the email is unknown, so "no such account" takes as long as "wrong password". */
 const DUMMY_HASH = "$2b$11$eCvNIHc2F6hfaH.VjYPKuuOetZqD7EOHyUlB.8k3RfvuRCsk2QHKe";
 const dbCode = (e: unknown) => (e as { code?: string; cause?: { code?: string } })?.code ?? (e as { cause?: { code?: string } })?.cause?.code;
@@ -236,7 +243,7 @@ export async function checkCoupon(input: { code: string; subtotal: number; email
     const subtotal = int(input.subtotal, "Subtotal", 0, 100_000_000);
     const who = input.email ? email(input.email) : (await getCurrentUser())?.email ?? null;
     const c = (await loadCoupons()).find((x) => x.code === code);
-    const problem = couponProblem(c, { subtotal, ...(c ? await couponUses(c.code, who) : {}) });
+    const problem = couponProblem(c, { subtotal, format: formatMoney, ...(c ? await couponUses(c.code, who) : {}) });
     if (problem || !c) throw new UserError(problem ?? "That code isn't valid.");
     return toPublicCoupon(c);
   });
@@ -301,29 +308,31 @@ export async function placeOrder(input: PlaceOrderInput) {
       });
       if (lines.some((l) => l.book.format !== "eBook") && address.line1.length < 4) throw new UserError("Please enter your street address.");
 
-      const subtotal = lines.reduce((s, l) => s + l.book.price * l.qty, 0);
+      const subtotal = lines.reduce((s, l) => s + l.book.price * l.qty, 0); // major units, for the coupon minimum
       // A code the customer typed must still be valid now, or the order stops with the reason (never a silent price change).
       const coupon = couponCode ? coupons.find((c) => c.code === couponCode) : undefined;
       if (couponCode) {
         // One order at a time per code, so two customers can't both take the last use.
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"coupon:" + couponCode}))`);
-        const problem = couponProblem(coupon, { subtotal, ...(coupon ? await couponUses(coupon.code, e, tx) : {}) });
+        const problem = couponProblem(coupon, { subtotal, format: formatMoney, ...(coupon ? await couponUses(coupon.code, e, tx) : {}) });
         if (problem) throw new UserError(`${problem} Please remove the coupon and try again.`);
       }
-      const discount = couponDiscount(coupon, subtotal);
       const allDigital = lines.every((l) => l.book.format === "eBook");
-      const methods = shippingMethods(address.country, subtotal - discount, rates);
-      const method = methods.find((m) => m.id === input.shipMethod) ?? methods[0];
-      const shipping = allDigital ? 0 : shippingAfterCoupon(coupon, address.country, method.id, method.price);
+      // Every amount in integer minor units of the shop currency, from database prices only.
+      const { amounts, method, shippingBeforeCoupon } = priceOrder({
+        lines: lines.map((l) => ({ price: l.book.price, qty: l.qty })), coupon, country: address.country, methodId: String(input.shipMethod), rates, allDigital,
+      });
+      const currency = shopCurrency();
 
       const o: Order = {
         id: newId("TBA-"),
         createdAt: new Date().toISOString(),
         email: e,
         items: lines.map((l) => ({ id: l.book.id, title: l.book.titleEn ?? l.book.title, qty: l.qty, price: l.book.price })),
-        subtotal, discount, shipping,
-        total: Math.max(0, subtotal - discount + shipping),
-        currency: "INR",
+        subtotal: fromMinor(amounts.subtotal), discount: fromMinor(amounts.discount), shipping: fromMinor(amounts.shipping),
+        total: fromMinor(amounts.total),
+        amounts,
+        currency,
         // No gateway yet: the browser can't claim a payment, so every order waits for one.
         paymentMethod: AWAITING_PAYMENT,
         shippingMethod: allDigital ? "Digital delivery" : `${method.label} (${method.eta})`,
@@ -334,12 +343,12 @@ export async function placeOrder(input: PlaceOrderInput) {
         requestId,
         coupon: coupon?.code,
       };
-      await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: o.total, data: o, paymentStatus: "pending", currency: o.currency });
+      await tx.insert(t.orders).values({ id: o.id, email: o.email, status: o.status, total: Math.round(o.total), totalMinor: amounts.total, data: o, paymentStatus: "pending", currency });
       await tx.insert(t.orderEvents).values({ orderId: o.id, fromStatus: null, toStatus: "Placed", actorType: "customer", actorUserId: me?.email === e ? me.id : null, actorEmail: e });
       if (coupon)
         await tx.insert(t.couponRedemptions).values({
           code: coupon.code, orderId: o.id, email: e, userId: me?.email === e ? me.id : null,
-          discount, shippingWaived: allDigital ? 0 : method.price - shipping,
+          discount: amounts.discount, shippingWaived: shippingBeforeCoupon - amounts.shipping,
         });
       for (const l of lines) {
         const stock = l.tracked ? l.book.stock - l.qty : l.book.stock;
@@ -514,15 +523,16 @@ function imageUrl(v: string | undefined) {
 async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
   const out: Partial<Book> = {};
   for (const k of BOOK_TEXT) if (k in p) (out as Record<string, unknown>)[k] = p[k] == null ? null : String(p[k]).slice(0, k.startsWith("description") ? 10_000 : 300);
-  const LIMITS: Record<(typeof BOOK_NUM)[number], [number, number]> = { price: [1, 1_000_000], compareAt: [0, 1_000_000], stock: [0, 1_000_000], pages: [0, 100_000], coverRatio: [0.2, 5] };
+  const LIMITS: Record<(typeof BOOK_NUM)[number], [number, number]> = { price: [0.5, 1_000_000], compareAt: [0, 1_000_000], stock: [0, 1_000_000], pages: [0, 100_000], coverRatio: [0.2, 5] };
   for (const k of BOOK_NUM) if (k in p) {
     if (p[k] == null) { (out as Record<string, unknown>)[k] = null; continue; }
     const n = Number(p[k]);
     const [lo, hi] = LIMITS[k];
     if (!Number.isFinite(n)) throw new UserError(`${k} must be a number.`);
-    if (k === "price" && n < 1) throw new UserError("Price must be at least ₹1.");
+    if (k === "price" && n < 0.5) throw new UserError("Price must be at least 0.50.");
     const v = Math.min(hi, Math.max(lo, n));
-    (out as Record<string, unknown>)[k] = k === "coverRatio" ? v : Math.round(v);
+    // Prices may have pence/cents (2 decimals); counts are whole numbers.
+    (out as Record<string, unknown>)[k] = k === "coverRatio" ? v : k === "price" || k === "compareAt" ? roundMoney(v) : Math.round(v);
   }
   if (p.language && ["Malayalam", "English", "Hindi"].includes(p.language)) out.language = p.language;
   if (p.format && ["Paperback", "Hardcover", "eBook"].includes(p.format)) out.format = p.format;
@@ -645,14 +655,14 @@ export async function saveCoupon(c: Coupon, originalCode?: string) {
     const code = String(c.code ?? "").trim().toUpperCase();
     if (!/^[A-Z0-9]{3,20}$/.test(code)) throw new UserError("Use 3–20 letters or numbers, no spaces.");
     if (!["pct", "flat", "ship"].includes(c.type)) throw new UserError("Pick a coupon type.");
-    const value = c.type === "ship" ? 0 : int(c.value, c.type === "pct" ? "Percentage" : "Amount", 1, c.type === "pct" ? 90 : 100_000);
+    const value = c.type === "ship" ? 0 : c.type === "pct" ? int(c.value, "Percentage", 1, 90) : money(c.value, "Amount", 0.01, 100_000);
     const startsAt = couponDate(c.startsAt, "Start date");
     const expiresAt = couponDate(c.expiresAt, "End date", true);
     if (startsAt && expiresAt && expiresAt <= startsAt) throw new UserError("The end date must be after the start date.");
     if (c.appliesToShipping !== undefined && !SHIP_SCOPES.includes(c.appliesToShipping as ShipScope)) throw new UserError("Pick which shipping the coupon covers.");
     const clean: Coupon = normalizeCoupon({
       code, label: str(c.label, "Label", { max: 120 }), type: c.type, value, active: !!c.active,
-      minOrder: c.minOrder ? int(c.minOrder, "Minimum order", 0, 10_000_000) : 0,
+      minOrder: c.minOrder ? money(c.minOrder, "Minimum order", 0, 10_000_000) : 0,
       startsAt, expiresAt,
       maxUsesTotal: optionalLimit(c.maxUsesTotal, "Total uses"),
       maxUsesPerUser: optionalLimit(c.maxUsesPerUser, "Uses per customer"),
@@ -692,7 +702,7 @@ export async function deleteCoupon(code: string) {
 export async function setShipping(r: ShippingRates) {
   return act<ShippingRates>(async () => {
     await requireAdmin();
-    const clean = Object.fromEntries(Object.keys(DEFAULT_SHIPPING).map((k) => [k, int(r[k as keyof ShippingRates], "Rate", 0, 1_000_000)])) as ShippingRates;
+    const clean = Object.fromEntries(Object.keys(DEFAULT_SHIPPING).map((k) => [k, money(r[k as keyof ShippingRates], "Rate", 0, 1_000_000)])) as ShippingRates;
     await putSetting("shipping", clean);
     return clean;
   });

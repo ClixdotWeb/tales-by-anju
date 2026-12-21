@@ -45,12 +45,12 @@ export function normalizeCoupon(c: Partial<Coupon> & Pick<Coupon, "code">): Coup
 }
 
 /** Why a coupon can't be used right now, or null when it can. Checked on the server only. */
-export function couponProblem(c: Coupon | null | undefined, ctx: { subtotal: number; now?: Date; usedTotal?: number; usedByUser?: number }): string | null {
+export function couponProblem(c: Coupon | null | undefined, ctx: { subtotal: number; now?: Date; usedTotal?: number; usedByUser?: number; format?: (amount: number) => string }): string | null {
   const now = ctx.now ?? new Date();
   if (!c || !c.active) return "That code isn't valid.";
   if (c.startsAt && now < new Date(c.startsAt)) return "That code isn't active yet.";
   if (c.expiresAt && now > new Date(c.expiresAt)) return "That code has expired.";
-  if (c.minOrder > 0 && ctx.subtotal < c.minOrder) return `That code needs an order of at least ₹${c.minOrder.toLocaleString("en-IN")}.`;
+  if (c.minOrder > 0 && ctx.subtotal < c.minOrder) return `That code needs an order of at least ${(ctx.format ?? ((n) => n.toFixed(2)))(c.minOrder)}.`;
   if (c.maxUsesTotal !== null && (ctx.usedTotal ?? 0) >= c.maxUsesTotal) return "That code has been used up.";
   if (c.maxUsesPerUser !== null && (ctx.usedByUser ?? 0) >= c.maxUsesPerUser) return "You've already used that code.";
   return null;
@@ -67,7 +67,7 @@ export function shippingAfterCoupon(c: Pick<Coupon, "type" | "appliesToShipping"
 /** Demo coupons: only seeded into development databases (or production with SEED_DEMO=true). */
 export const DEFAULT_COUPONS: Coupon[] = [
   normalizeCoupon({ code: "TALES10", label: "10% off your order", type: "pct", value: 10, active: true }),
-  normalizeCoupon({ code: "WELCOME50", label: "₹50 off your first order", type: "flat", value: 50, active: true, maxUsesPerUser: 1 }),
+  normalizeCoupon({ code: "WELCOME50", label: "50 off your first order", type: "flat", value: 50, active: true, maxUsesPerUser: 1 }),
   normalizeCoupon({ code: "FREESHIP", label: "Free standard shipping in India", type: "ship", value: 0, active: true, appliesToShipping: "domestic_standard" }),
 ];
 
@@ -78,7 +78,7 @@ export type SiteContent = { announcements: string[]; heroTitle: string; heroSubt
 export const DEFAULT_CONTENT: SiteContent = {
   announcements: [
     "Malayalam & English books delivered worldwide",
-    "Free shipping in India on orders over ₹999",
+    "Free standard shipping in India on larger orders",
     "Welcome to Tales by Anju: use TALES10 for 10% off your first order",
   ],
   heroTitle: "Find the book you've been longing to read.",
@@ -132,12 +132,52 @@ export function shippingMethods(country: string, subtotal: number, r: ShippingRa
   ];
 }
 
-/** Discount in ₹ for a coupon on a subtotal. Free-shipping coupons give 0 here and waive shipping instead. */
-export function couponDiscount(c: Pick<Coupon, "type" | "value"> & { active?: boolean; minOrder?: number } | null | undefined, subtotal: number) {
-  if (!c || c.active === false || subtotal < (c.minOrder ?? 0)) return 0;
-  if (c.type === "pct") return Math.round((subtotal * c.value) / 100);
-  if (c.type === "flat") return Math.min(c.value, subtotal);
+/** Major → minor units (all shop currencies have 2 decimals). Same as toMinor in ./currency. */
+const minor = (major: number) => Math.round(Number(major) * 100);
+
+/** Plain-language shipping rates for the policy and product pages, built from the live settings. */
+export function shippingRateLines(r: ShippingRates, fmt: (n: number) => string): string[] {
+  return [
+    `India standard: ${fmt(r.inStd)}, free on orders over ${fmt(r.freeThreshold)} (3–6 business days)`,
+    `India express: ${fmt(r.inExp)} (1–3 business days)`,
+    `United Kingdom: from ${fmt(r.ukStd)} (7–12 business days)`,
+    `Rest of the world: from ${fmt(r.intlStd)} (8–14 business days)`,
+  ];
+}
+
+/** Money discount in MINOR units for a coupon on a subtotal in minor units. Free-shipping coupons give 0 here. */
+export function couponDiscountMinor(c: Pick<Coupon, "type" | "value"> & { active?: boolean; minOrder?: number } | null | undefined, subtotalMinor: number) {
+  if (!c || c.active === false || subtotalMinor < minor(c.minOrder ?? 0)) return 0;
+  if (c.type === "pct") return Math.round((subtotalMinor * c.value) / 100);
+  if (c.type === "flat") return Math.min(minor(c.value), subtotalMinor);
   return 0;
+}
+
+export type OrderAmounts = { subtotal: number; discount: number; shipping: number; tax: number; total: number };
+/**
+ * Every amount of an order in integer MINOR units, from catalogue prices (major units) and settings. The server uses this
+ * to create the order and the Stripe session; the checkout page uses it to show the same numbers.
+ */
+export function priceOrder(input: {
+  lines: { price: number; qty: number }[];
+  coupon?: (Pick<Coupon, "type" | "value" | "appliesToShipping"> & { active?: boolean; minOrder?: number }) | null;
+  country: string;
+  methodId: string;
+  rates?: ShippingRates;
+  allDigital?: boolean;
+}): { amounts: OrderAmounts; method: ShippingMethod; shippingBeforeCoupon: number } {
+  const subtotal = input.lines.reduce((s, l) => s + minor(l.price) * l.qty, 0);
+  const discount = couponDiscountMinor(input.coupon, subtotal);
+  const methods = shippingMethods(input.country, (subtotal - discount) / 100, input.rates);
+  const method = methods.find((m) => m.id === input.methodId) ?? methods[0];
+  const shippingBeforeCoupon = input.allDigital ? 0 : minor(method.price);
+  const shipping = input.allDigital ? 0 : minor(shippingAfterCoupon(input.coupon, input.country, method.id, method.price));
+  return { amounts: { subtotal, discount, shipping, tax: 0, total: Math.max(0, subtotal - discount + shipping) }, method, shippingBeforeCoupon };
+}
+
+/** Discount in major units (display helper). Free-shipping coupons give 0 here and waive shipping instead. */
+export function couponDiscount(c: Pick<Coupon, "type" | "value"> & { active?: boolean; minOrder?: number } | null | undefined, subtotal: number) {
+  return couponDiscountMinor(c, minor(subtotal)) / 100;
 }
 
 export function deliveryEstimate(input: string) {

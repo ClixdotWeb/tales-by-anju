@@ -11,7 +11,7 @@ import {
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
 import { SHIP_SCOPES, countsAsRevenue, normalizeCoupon, type ShipScope } from "@/lib/shop";
-import { formatPrice } from "@/lib/currency";
+import { currencySymbol, formatPrice } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
 import { Stars } from "../ui";
@@ -56,7 +56,7 @@ function NumField({ id, label, value, onChange }: { id: string; label: string; v
   return (
     <div>
       <label htmlFor={id} className="label">{label}</label>
-      <input id={id} type="number" min={0} value={value} onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))} className="input" />
+      <input id={id} type="number" min={0} step="any" value={value} onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))} className="input" />
     </div>
   );
 }
@@ -257,9 +257,9 @@ export function ShippingSection() {
   return (
     <form onSubmit={(e) => { e.preventDefault(); setShipping(r).then((ok) => ok && toast("Shipping rates saved")); }} className="space-y-5">
       {[
-        { t: "India", rows: [["inStd", "Standard (₹)"], ["inExp", "Express (₹)"], ["freeThreshold", "Free standard shipping over (₹)"]] },
-        { t: "United Kingdom", rows: [["ukStd", "Standard (₹)"], ["ukExp", "Express (₹)"]] },
-        { t: "Rest of the world", rows: [["intlStd", "Standard (₹)"], ["intlExp", "Express (₹)"]] },
+        { t: "India", rows: [["inStd", `Standard (${currencySymbol()})`], ["inExp", `Express (${currencySymbol()})`], ["freeThreshold", `Free standard shipping over (${currencySymbol()})`]] },
+        { t: "United Kingdom", rows: [["ukStd", `Standard (${currencySymbol()})`], ["ukExp", `Express (${currencySymbol()})`]] },
+        { t: "Rest of the world", rows: [["intlStd", `Standard (${currencySymbol()})`], ["intlExp", `Express (${currencySymbol()})`]] },
       ].map((g) => (
         <fieldset key={g.t} className="rounded-2xl border border-ink/10 p-4 sm:p-5">
           <legend className="px-1 text-sm font-semibold">{g.t}</legend>
@@ -395,16 +395,16 @@ export function CouponsSection() {
               <div><label htmlFor="cp-code" className="label">Code</label><input id="cp-code" value={edit.c.code} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, code: e.target.value.toUpperCase() } })} placeholder="e.g. ONAM20" className="input font-mono uppercase" /></div>
               <div>
                 <label htmlFor="cp-type" className="label">Type</label>
-                <Select id="cp-type" value={edit.c.type} options={[{ value: "pct", label: "Percentage off" }, { value: "flat", label: "Fixed amount off (₹)" }, { value: "ship", label: "Free shipping" }]} onChange={(v) => setEdit({ ...edit, c: { ...edit.c, type: v as Coupon["type"] } })} />
+                <Select id="cp-type" value={edit.c.type} options={[{ value: "pct", label: "Percentage off" }, { value: "flat", label: `Fixed amount off (${currencySymbol()})` }, { value: "ship", label: "Free shipping" }]} onChange={(v) => setEdit({ ...edit, c: { ...edit.c, type: v as Coupon["type"] } })} />
               </div>
-              {edit.c.type !== "ship" && <NumField id="cp-value" label={edit.c.type === "pct" ? "Percentage (%)" : "Amount (₹)"} value={edit.c.value} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, value: n } })} />}
+              {edit.c.type !== "ship" && <NumField id="cp-value" label={edit.c.type === "pct" ? "Percentage (%)" : `Amount (${currencySymbol()})`} value={edit.c.value} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, value: n } })} />}
               {edit.c.type === "ship" && (
                 <div>
                   <label htmlFor="cp-scope" className="label">Which shipping is free</label>
                   <Select id="cp-scope" value={edit.c.appliesToShipping} options={SHIP_SCOPES.map((v) => ({ value: v, label: SHIP_SCOPE_LABEL[v] }))} onChange={(v) => setEdit({ ...edit, c: { ...edit.c, appliesToShipping: v as ShipScope } })} />
                 </div>
               )}
-              <NumField id="cp-min" label="Minimum order (₹, 0 = none)" value={edit.c.minOrder} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, minOrder: n } })} />
+              <NumField id="cp-min" label={`Minimum order (${currencySymbol()}, 0 = none)`} value={edit.c.minOrder} onChange={(n) => setEdit({ ...edit, c: { ...edit.c, minOrder: n } })} />
               <div className="grid grid-cols-2 gap-3">
                 <div><label htmlFor="cp-start" className="label">Starts (optional)</label><input id="cp-start" type="date" value={dateInput(edit.c.startsAt)} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, startsAt: e.target.value || null } })} className="input" /></div>
                 <div><label htmlFor="cp-end" className="label">Ends (optional)</label><input id="cp-end" type="date" value={dateInput(edit.c.expiresAt)} onChange={(e) => setEdit({ ...edit, c: { ...edit.c, expiresAt: e.target.value || null } })} className="input" /></div>

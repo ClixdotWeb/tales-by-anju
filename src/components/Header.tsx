@@ -7,7 +7,6 @@ import clsx from "clsx";
 import { motion } from "framer-motion";
 import { nav, site, whatsappLink } from "@/lib/site";
 import { useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
-import { CURRENCIES, type Currency } from "@/lib/currency";
 import { Logo } from "./Logo";
 import Overlay from "./Overlay";
 import Select from "./Select";
@@ -65,23 +64,6 @@ function AccountMenu() {
         </div>
       )}
     </div>
-  );
-}
-
-export function CurrencySelect({ className }: { className?: string }) {
-  const currency = useShop((s) => s.currency);
-  const setCurrency = useShop((s) => s.setCurrency);
-  const hydrated = useHydrated((s) => s.hydrated);
-  return (
-    <Select
-      variant="pill"
-      align="right"
-      label="Currency"
-      value={hydrated ? currency : "INR"}
-      options={CURRENCIES.map((c) => ({ value: c.code, label: c.label }))}
-      onChange={(v) => setCurrency(v as Currency)}
-      className={clsx("w-[5.75rem]", className)}
-    />
   );
 }
 
@@ -156,7 +138,6 @@ export default function Header() {
             <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label="Search">
               <Search />
             </button>
-            <CurrencySelect className="hidden md:inline-flex lg:hidden xl:inline-flex" />
             <AccountMenu />
             <Link href="/wishlist" className="icon-btn hidden sm:inline-flex" aria-label={`Wishlist, ${hydrated ? wish : 0} items`}>
               <Heart />
@@ -196,10 +177,6 @@ export default function Header() {
             <Link href="/register" onClick={() => setMenuOpen(false)} className="btn-ink btn-sm">Sign Up</Link>
             <Link href="/wishlist" onClick={() => setMenuOpen(false)} className="btn-ghost btn-sm"><Heart size={16} /> Wishlist</Link>
             <Link href="/compare" onClick={() => setMenuOpen(false)} className="btn-ghost btn-sm"><Compare size={16} /> Compare</Link>
-          </div>
-          <div className="mt-4 flex items-center justify-between">
-            <span className="text-sm text-muted">Currency</span>
-            <CurrencySelect />
           </div>
           <a href={whatsappLink("Hi Tales by Anju!")} target="_blank" rel="noopener noreferrer" className="btn mt-auto bg-[#1F7A4D] text-white">
             <WhatsApp size={18} /> Chat on WhatsApp

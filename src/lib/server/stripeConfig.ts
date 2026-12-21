@@ -3,7 +3,7 @@
  */
 type Env = Record<string, string | undefined>;
 
-/** Currencies the shop can charge in. All of them have 2 decimal places in Stripe. */
+/** Currencies the shop can charge in (same list as src/lib/currency.ts; a unit test keeps them equal). */
 export const SHOP_CURRENCIES = ["GBP", "EUR", "CAD", "USD", "INR", "AUD"] as const;
 export type ShopCurrency = (typeof SHOP_CURRENCIES)[number];
 

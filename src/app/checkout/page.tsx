@@ -8,6 +8,7 @@ import clsx from "clsx";
 import { shippingAfterCoupon } from "@/lib/shop";
 import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
+import { shopCurrency } from "@/lib/currency";
 import { Breadcrumbs, EmptyState } from "@/components/ui";
 import CouponBox from "@/components/cart/CouponBox";
 import Select from "@/components/Select";
@@ -31,7 +32,6 @@ export default function CheckoutPage() {
   const placeOrder = useData((s) => s.placeOrder);
   const clearCart = useShop((s) => s.clearCart);
   const note = useShop((s) => s.orderNote);
-  const currency = useShop((s) => s.currency);
   const toast = useUI((s) => s.toast);
   const price = usePrice();
   const router = useRouter();
@@ -190,7 +190,7 @@ export default function CheckoutPage() {
             <div className="flex justify-between"><dt>Shipping</dt><dd>{shipping === 0 ? "Free" : price(shipping)}</dd></div>
             <div className="flex justify-between border-t border-ink/10 pt-3 text-lg font-bold"><dt>Total</dt><dd className="font-serif">{price(total)}</dd></div>
           </dl>
-          {currency !== "INR" && <p className="mt-2 text-xs text-muted">You&apos;ll be charged ₹{total.toLocaleString("en-IN")} INR. {currency} amounts are estimates.</p>}
+          <p className="mt-2 text-xs text-muted">Prices are in {shopCurrency()}. On the secure payment page you may be offered your own currency.</p>
           <button disabled={busy} className="btn-gold mt-6 w-full py-3.5 text-base">
             {busy ? "Placing order…" : "Place order"}
           </button>
