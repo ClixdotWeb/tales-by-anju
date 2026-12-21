@@ -10,7 +10,7 @@ import {
 } from "@/lib/store";
 import { getBookById } from "@/lib/books";
 import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
-import { ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
+import { ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
 import Select from "../Select";
 import Overlay from "../Overlay";
@@ -252,27 +252,44 @@ export function ShippingSection() {
   const saved = useData((s) => s.shipping);
   const setShipping = useData((s) => s.setShipping);
   const toast = useUI((s) => s.toast);
-  const [r, setR] = useState<ShippingRates>(saved);
-  const f = (k: keyof ShippingRates) => (n: number) => setR({ ...r, [k]: n });
+  const [r, setR] = useState<ShippingRates>(() => normalizeShipping(saved));
+  const cur = currencySymbol();
+  const setStd = (z: ZoneId, patch: Partial<ZoneRates["std"]>) => setR({ ...r, [z]: { ...r[z], std: { ...r[z].std, ...patch } } });
+  const setExp = (z: ZoneId, patch: Partial<NonNullable<ZoneRates["exp"]>> | null) =>
+    setR({ ...r, [z]: { ...r[z], exp: patch === null ? null : { ...(r[z].exp ?? { base: 0, perExtra500g: 0, eta: "5–8 business days" }), ...patch } } });
+  const text = (id: string, label: string, value: string, on: (v: string) => void) => (
+    <div><label htmlFor={id} className="label">{label}</label><input id={id} value={value} onChange={(e) => on(e.target.value)} className="input" /></div>
+  );
   return (
     <form onSubmit={(e) => { e.preventDefault(); setShipping(r).then((ok) => ok && toast("Shipping rates saved")); }} className="space-y-5">
-      {[
-        { t: "India", rows: [["inStd", `Standard (${currencySymbol()})`], ["inExp", `Express (${currencySymbol()})`], ["freeThreshold", `Free standard shipping over (${currencySymbol()})`]] },
-        { t: "United Kingdom", rows: [["ukStd", `Standard (${currencySymbol()})`], ["ukExp", `Express (${currencySymbol()})`]] },
-        { t: "Rest of the world", rows: [["intlStd", `Standard (${currencySymbol()})`], ["intlExp", `Express (${currencySymbol()})`]] },
-      ].map((g) => (
-        <fieldset key={g.t} className="rounded-2xl border border-ink/10 p-4 sm:p-5">
-          <legend className="px-1 text-sm font-semibold">{g.t}</legend>
-          <div className="mt-2 grid gap-4 sm:grid-cols-3">
-            {g.rows.map(([k, l]) => <NumField key={k} id={`sh-${k}`} label={l} value={r[k as keyof ShippingRates]} onChange={f(k as keyof ShippingRates)} />)}
+      <p className="text-sm text-muted">Each price covers the first 500 g of a parcel; every further 500 g (or part) adds the &quot;extra 500 g&quot; amount. Books without a weight count as 400 g (paperback) or 700 g (hardcover).</p>
+      {SHIPPING_ZONES.map((z) => (
+        <fieldset key={z} className="rounded-2xl border border-ink/10 p-4 sm:p-5">
+          <legend className="px-1 text-sm font-semibold">{ZONE_NAMES[z]}</legend>
+          <p className="mt-1 text-xs font-semibold uppercase tracking-wider text-muted">Standard</p>
+          <div className="mt-2 grid gap-4 sm:grid-cols-4">
+            <NumField id={`sh-${z}-sb`} label={`First 500 g (${cur})`} value={r[z].std.base} onChange={(n) => setStd(z, { base: n })} />
+            <NumField id={`sh-${z}-se`} label={`Each extra 500 g (${cur})`} value={r[z].std.perExtra500g} onChange={(n) => setStd(z, { perExtra500g: n })} />
+            <NumField id={`sh-${z}-sf`} label={`Free over (${cur}, 0 = never)`} value={r[z].std.freeOver ?? 0} onChange={(n) => setStd(z, { freeOver: n > 0 ? n : null })} />
+            {text(`sh-${z}-st`, "Delivery time", r[z].std.eta, (v) => setStd(z, { eta: v }))}
           </div>
+          <label className="mt-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted">
+            <input type="checkbox" checked={!!r[z].exp} onChange={(e) => setExp(z, e.target.checked ? {} : null)} className="accent-[#A87A2A]" /> Express
+          </label>
+          {r[z].exp && (
+            <div className="mt-2 grid gap-4 sm:grid-cols-4">
+              <NumField id={`sh-${z}-eb`} label={`First 500 g (${cur})`} value={r[z].exp!.base} onChange={(n) => setExp(z, { base: n })} />
+              <NumField id={`sh-${z}-ee`} label={`Each extra 500 g (${cur})`} value={r[z].exp!.perExtra500g} onChange={(n) => setExp(z, { perExtra500g: n })} />
+              {text(`sh-${z}-et`, "Delivery time", r[z].exp!.eta, (v) => setExp(z, { eta: v }))}
+            </div>
+          )}
         </fieldset>
       ))}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
         <button type="button" onClick={() => setR(DEFAULT_SHIPPING)} className="btn-ghost ring-1 ring-ink/10">Restore defaults</button>
         <button className="btn-gold px-8">Save rates</button>
       </div>
-      <p className="text-xs text-muted">Checkout, the cart&apos;s free-shipping bar and the order totals use these rates straight away.</p>
+      <p className="text-xs text-muted">Checkout, the cart&apos;s free-shipping bar, the shipping policy and the order totals use these rates straight away.</p>
     </form>
   );
 }

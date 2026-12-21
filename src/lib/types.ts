@@ -31,6 +31,10 @@ export interface Book {
   sold: number;
   cover: string;
   coverRatio?: number; // height / width of the real cover image
+  /** Shipping weight in grams (a typical weight for the format is used when missing). */
+  weightGrams?: number | null;
+  /** Parcel size in cm, for the shop's own reference and couriers. */
+  dimensions?: { l: number; w: number; h: number } | null;
   backCover: string;
 }
 

@@ -8,10 +8,16 @@ import { site } from "@/lib/site";
 import Overlay from "./Overlay";
 import { QtyStepper } from "./ui";
 import { Trash, Truck } from "./Icons";
+import { SHIPPING_ZONES, ZONE_NAMES, normalizeShipping } from "@/lib/shop";
 
 export function FreeShippingBar({ subtotal }: { subtotal: number }) {
   const price = usePrice();
-  const threshold = useData((s) => s.shipping.freeThreshold);
+  const rates = useData((s) => s.shipping);
+  // The first zone with free standard shipping (usually India); no bar when no zone has it.
+  const zone = SHIPPING_ZONES.find((z) => normalizeShipping(rates)[z].std.freeOver !== null);
+  if (!zone) return null;
+  const threshold = normalizeShipping(rates)[zone].std.freeOver!;
+  const where = ZONE_NAMES[zone];
   const left = threshold - subtotal;
   const pct = Math.min(100, (subtotal / threshold) * 100);
   return (
@@ -19,9 +25,9 @@ export function FreeShippingBar({ subtotal }: { subtotal: number }) {
       <p className="flex items-center gap-2 text-sm">
         <Truck size={18} className="text-gold-dark" />
         {left > 0 ? (
-          <span>Add <strong>{price(left)}</strong> more for <strong>free shipping</strong> in India</span>
+          <span>Add <strong>{price(left)}</strong> more for <strong>free standard shipping</strong> in {where}</span>
         ) : (
-          <span><strong>You&apos;ve unlocked free shipping</strong> in India 🎉</span>
+          <span><strong>You&apos;ve unlocked free standard shipping</strong> in {where} 🎉</span>
         )}
       </p>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-white" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to free shipping">

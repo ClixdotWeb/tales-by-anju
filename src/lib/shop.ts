@@ -71,8 +71,58 @@ export const DEFAULT_COUPONS: Coupon[] = [
   normalizeCoupon({ code: "FREESHIP", label: "Free standard shipping in India", type: "ship", value: 0, active: true, appliesToShipping: "domestic_standard" }),
 ];
 
-export type ShippingRates = { freeThreshold: number; inStd: number; inExp: number; ukStd: number; ukExp: number; intlStd: number; intlExp: number };
-export const DEFAULT_SHIPPING: ShippingRates = { freeThreshold: 999, inStd: 49, inExp: 129, ukStd: 899, ukExp: 1499, intlStd: 1199, intlExp: 1999 };
+/* ---------- shipping: zones × weight ---------- */
+export const SHIPPING_ZONES = ["india", "uk", "europe", "canada", "world"] as const;
+export type ZoneId = (typeof SHIPPING_ZONES)[number];
+export const ZONE_NAMES: Record<ZoneId, string> = { india: "India", uk: "United Kingdom", europe: "Europe", canada: "Canada", world: "Rest of the world" };
+/** One shipping speed in a zone. `base` covers the first 500 g; each further 500 g (or part) adds `perExtra500g`. */
+export type ShipRate = { base: number; perExtra500g: number; eta: string };
+/** Amounts in the shop currency (major units). Standard can be free from `freeOver` (subtotal after discount); express is optional. */
+export type ZoneRates = { std: ShipRate & { freeOver: number | null }; exp: ShipRate | null };
+export type ShippingRates = Record<ZoneId, ZoneRates>;
+export const DEFAULT_SHIPPING: ShippingRates = {
+  india: { std: { base: 49, perExtra500g: 20, eta: "3–6 business days", freeOver: 999 }, exp: { base: 129, perExtra500g: 40, eta: "1–3 business days" } },
+  uk: { std: { base: 899, perExtra500g: 300, eta: "7–12 business days", freeOver: null }, exp: { base: 1499, perExtra500g: 450, eta: "4–6 business days" } },
+  europe: { std: { base: 999, perExtra500g: 350, eta: "8–14 business days", freeOver: null }, exp: { base: 1799, perExtra500g: 500, eta: "5–8 business days" } },
+  canada: { std: { base: 1099, perExtra500g: 400, eta: "10–16 business days", freeOver: null }, exp: { base: 1999, perExtra500g: 550, eta: "5–8 business days" } },
+  world: { std: { base: 1199, perExtra500g: 400, eta: "8–14 business days", freeOver: null }, exp: { base: 1999, perExtra500g: 550, eta: "5–8 business days" } },
+};
+
+/** Settings saved before zones existed ({freeThreshold, inStd, …}) are turned into zones with the same prices (no weight surcharge). */
+export function normalizeShipping(v: unknown): ShippingRates {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (o.india && typeof o.india === "object") {
+    const out = {} as ShippingRates;
+    for (const z of SHIPPING_ZONES) out[z] = ((o as Partial<ShippingRates>)[z] ?? DEFAULT_SHIPPING[z]) as ZoneRates;
+    return out;
+  }
+  if (typeof o.inStd !== "number") return DEFAULT_SHIPPING;
+  const n = (k: string) => Number(o[k]) || 0;
+  const flat = (std: number, exp: number, stdEta: string, expEta: string, freeOver: number | null = null): ZoneRates => ({ std: { base: std, perExtra500g: 0, eta: stdEta, freeOver }, exp: { base: exp, perExtra500g: 0, eta: expEta } });
+  return {
+    india: flat(n("inStd"), n("inExp"), "3–6 business days", "1–3 business days", n("freeThreshold") || null),
+    uk: flat(n("ukStd"), n("ukExp"), "7–12 business days", "4–6 business days"),
+    europe: flat(n("intlStd"), n("intlExp"), "8–14 business days", "5–8 business days"),
+    canada: flat(n("intlStd"), n("intlExp"), "8–14 business days", "5–8 business days"),
+    world: flat(n("intlStd"), n("intlExp"), "8–14 business days", "5–8 business days"),
+  };
+}
+
+/** Countries the checkout offers, grouped into zones. Anything else ships at "Rest of the world" rates. */
+export const EUROPE = ["Austria", "Belgium", "Croatia", "Cyprus", "Czechia", "Denmark", "Estonia", "Finland", "France", "Germany", "Greece", "Hungary", "Iceland", "Ireland", "Italy", "Latvia", "Lithuania", "Luxembourg", "Malta", "Netherlands", "Norway", "Poland", "Portugal", "Romania", "Slovakia", "Slovenia", "Spain", "Sweden", "Switzerland"] as const;
+export const CHECKOUT_COUNTRIES = ["United Kingdom", "Canada", "India", ...EUROPE, "United States", "United Arab Emirates", "Australia", "Other"];
+export function zoneOf(country: string): ZoneId {
+  if (country === "India") return "india";
+  if (country === "United Kingdom") return "uk";
+  if (country === "Canada") return "canada";
+  if ((EUROPE as readonly string[]).includes(country)) return "europe";
+  return "world";
+}
+
+/** Shipping weight of a book: its own weight, or a typical one for its format (eBooks weigh nothing). */
+export const bookWeight = (b: { format: string; weightGrams?: number | null }) => (b.format === "eBook" ? 0 : b.weightGrams && b.weightGrams > 0 ? b.weightGrams : b.format === "Hardcover" ? 700 : 400);
+/** Price of one speed for a parcel weight. */
+export const rateFor = (r: ShipRate, grams: number) => Math.round((r.base + r.perExtra500g * Math.max(0, Math.ceil((grams - 500) / 500))) * 100) / 100;
 
 export type SiteContent = { announcements: string[]; heroTitle: string; heroSubtitle: string };
 export const DEFAULT_CONTENT: SiteContent = {
@@ -115,34 +165,29 @@ export type Review = { id: string; bookId: string; name: string; rating: number;
 export type Customer = { name: string; email: string; createdAt: string };
 
 export type ShippingMethod = { id: string; label: string; eta: string; price: number };
-export function shippingMethods(country: string, subtotal: number, r: ShippingRates = DEFAULT_SHIPPING): ShippingMethod[] {
-  if (country === "India")
-    return [
-      { id: "std", label: "Standard (India Post / courier)", eta: "3–6 business days", price: subtotal >= r.freeThreshold ? 0 : r.inStd },
-      { id: "exp", label: "Express courier", eta: "1–3 business days", price: r.inExp },
-    ];
-  if (country === "United Kingdom")
-    return [
-      { id: "std", label: "International Standard (UK)", eta: "7–12 business days", price: r.ukStd },
-      { id: "exp", label: "International Express (UK)", eta: "4–6 business days", price: r.ukExp },
-    ];
-  return [
-    { id: "std", label: "International Standard", eta: "8–14 business days", price: r.intlStd },
-    { id: "exp", label: "International Express", eta: "5–8 business days", price: r.intlExp },
-  ];
+/** Shipping choices for a country, a subtotal (after discount, major units) and a parcel weight in grams. */
+export function shippingMethods(country: string, subtotal: number, r: ShippingRates = DEFAULT_SHIPPING, grams = 400): ShippingMethod[] {
+  const zone = zoneOf(country);
+  const z = normalizeShipping(r)[zone];
+  const name = ZONE_NAMES[zone];
+  const out: ShippingMethod[] = [{ id: "std", label: `Standard (${name})`, eta: z.std.eta, price: z.std.freeOver !== null && subtotal >= z.std.freeOver ? 0 : rateFor(z.std, grams) }];
+  if (z.exp) out.push({ id: "exp", label: `Express (${name})`, eta: z.exp.eta, price: rateFor(z.exp, grams) });
+  return out;
 }
 
 /** Major → minor units (all shop currencies have 2 decimals). Same as toMinor in ./currency. */
 const minor = (major: number) => Math.round(Number(major) * 100);
 
 /** Plain-language shipping rates for the policy and product pages, built from the live settings. */
-export function shippingRateLines(r: ShippingRates, fmt: (n: number) => string): string[] {
-  return [
-    `India standard: ${fmt(r.inStd)}, free on orders over ${fmt(r.freeThreshold)} (3–6 business days)`,
-    `India express: ${fmt(r.inExp)} (1–3 business days)`,
-    `United Kingdom: from ${fmt(r.ukStd)} (7–12 business days)`,
-    `Rest of the world: from ${fmt(r.intlStd)} (8–14 business days)`,
-  ];
+export function shippingRateLines(rates: ShippingRates, fmt: (n: number) => string): string[] {
+  const r = normalizeShipping(rates);
+  return SHIPPING_ZONES.map((zone) => {
+    const z = r[zone];
+    const extra = z.std.perExtra500g ? ` + ${fmt(z.std.perExtra500g)} per extra 500 g` : "";
+    const free = z.std.freeOver !== null ? `, free over ${fmt(z.std.freeOver)}` : "";
+    const exp = z.exp ? `; express from ${fmt(z.exp.base)} (${z.exp.eta})` : "";
+    return `${ZONE_NAMES[zone]}: standard from ${fmt(z.std.base)}${extra}${free} (${z.std.eta})${exp}`;
+  });
 }
 
 /** Money discount in MINOR units for a coupon on a subtotal in minor units. Free-shipping coupons give 0 here. */
@@ -159,7 +204,7 @@ export type OrderAmounts = { subtotal: number; discount: number; shipping: numbe
  * to create the order and the Stripe session; the checkout page uses it to show the same numbers.
  */
 export function priceOrder(input: {
-  lines: { price: number; qty: number }[];
+  lines: { price: number; qty: number; grams?: number }[];
   coupon?: (Pick<Coupon, "type" | "value" | "appliesToShipping"> & { active?: boolean; minOrder?: number }) | null;
   country: string;
   methodId: string;
@@ -168,7 +213,8 @@ export function priceOrder(input: {
 }): { amounts: OrderAmounts; method: ShippingMethod; shippingBeforeCoupon: number } {
   const subtotal = input.lines.reduce((s, l) => s + minor(l.price) * l.qty, 0);
   const discount = couponDiscountMinor(input.coupon, subtotal);
-  const methods = shippingMethods(input.country, (subtotal - discount) / 100, input.rates);
+  const grams = input.lines.reduce((g, l) => g + (l.grams ?? 400) * l.qty, 0);
+  const methods = shippingMethods(input.country, (subtotal - discount) / 100, input.rates, grams);
   const method = methods.find((m) => m.id === input.methodId) ?? methods[0];
   const shippingBeforeCoupon = input.allDigital ? 0 : minor(method.price);
   const shipping = input.allDigital ? 0 : minor(shippingAfterCoupon(input.coupon, input.country, method.id, method.price));

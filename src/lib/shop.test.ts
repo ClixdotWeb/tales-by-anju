@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canTransition, isPaidState, trackingUrl, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
+  canTransition, isPaidState, trackingUrl, zoneOf, rateFor, bookWeight, normalizeShipping, filterOrders, netMinor, revenueByCurrency, couponDiscount, couponDiscountMinor, couponProblem, priceOrder, countsAsRevenue, normalizeCoupon, shippingAfterCoupon, shippingMethods, stockStatus, toPublicCoupon,
   DEFAULT_COUPONS, DEFAULT_SHIPPING, type Coupon,
 } from "./shop.ts";
 
@@ -25,16 +25,44 @@ test("shipping coupon and inactive or missing coupons give no money discount", (
   assert.equal(couponDiscount(undefined, 1000), 0);
 });
 test("India standard shipping is free from the threshold, express never is", () => {
-  const below = shippingMethods("India", DEFAULT_SHIPPING.freeThreshold - 1);
-  const at = shippingMethods("India", DEFAULT_SHIPPING.freeThreshold);
-  assert.equal(below.find((m) => m.id === "std")!.price, DEFAULT_SHIPPING.inStd);
+  const free = DEFAULT_SHIPPING.india.std.freeOver!;
+  const below = shippingMethods("India", free - 1);
+  const at = shippingMethods("India", free);
+  assert.equal(below.find((m) => m.id === "std")!.price, DEFAULT_SHIPPING.india.std.base);
   assert.equal(at.find((m) => m.id === "std")!.price, 0);
-  assert.equal(at.find((m) => m.id === "exp")!.price, DEFAULT_SHIPPING.inExp);
+  assert.equal(at.find((m) => m.id === "exp")!.price, DEFAULT_SHIPPING.india.exp!.base);
 });
-test("UK and international use their own rates; unknown country spellings fall back to international", () => {
-  assert.equal(shippingMethods("United Kingdom", 100)[0].price, DEFAULT_SHIPPING.ukStd);
-  assert.equal(shippingMethods("Japan", 100)[1].price, DEFAULT_SHIPPING.intlExp);
-  assert.equal(shippingMethods("india", 100)[0].price, DEFAULT_SHIPPING.intlStd, "country match is case-sensitive; the checkout dropdown always sends the exact name");
+test("each zone has its own rates; unknown countries use rest-of-world", () => {
+  assert.equal(zoneOf("Germany"), "europe");
+  assert.equal(zoneOf("Canada"), "canada");
+  assert.equal(zoneOf("United Kingdom"), "uk");
+  assert.equal(zoneOf("Japan"), "world");
+  assert.equal(shippingMethods("United Kingdom", 100)[0].price, DEFAULT_SHIPPING.uk.std.base);
+  assert.equal(shippingMethods("France", 100)[0].price, DEFAULT_SHIPPING.europe.std.base);
+  assert.equal(shippingMethods("Japan", 100)[1].price, DEFAULT_SHIPPING.world.exp!.base);
+  assert.equal(shippingMethods("india", 100)[0].price, DEFAULT_SHIPPING.world.std.base, "country match is case-sensitive; the checkout dropdown always sends the exact name");
+});
+test("weight: first 500 g at the base price, each further 500 g adds the extra", () => {
+  const r = DEFAULT_SHIPPING.canada.std;
+  assert.equal(rateFor(r, 400), r.base);
+  assert.equal(rateFor(r, 500), r.base);
+  assert.equal(rateFor(r, 501), r.base + r.perExtra500g);
+  assert.equal(rateFor(r, 1500), r.base + 2 * r.perExtra500g);
+  assert.equal(shippingMethods("Canada", 10, DEFAULT_SHIPPING, 1200)[0].price, r.base + 2 * r.perExtra500g);
+  assert.equal(bookWeight({ format: "Paperback" }), 400);
+  assert.equal(bookWeight({ format: "Hardcover" }), 700);
+  assert.equal(bookWeight({ format: "eBook", weightGrams: 300 }), 0);
+  assert.equal(bookWeight({ format: "Paperback", weightGrams: 250 }), 250);
+  const two = priceOrder({ lines: [{ price: 10, qty: 3, grams: 400 }], country: "Canada", methodId: "std" });
+  assert.equal(two.amounts.shipping, Math.round((r.base + 2 * r.perExtra500g) * 100), "3 × 400 g = 1200 g");
+});
+test("shipping settings saved before zones keep their prices", () => {
+  const old = { freeThreshold: 999, inStd: 49, inExp: 129, ukStd: 899, ukExp: 1499, intlStd: 1199, intlExp: 1999 };
+  const z = normalizeShipping(old);
+  assert.deepEqual([z.india.std.base, z.india.std.freeOver, z.india.exp!.base, z.uk.std.base, z.europe.exp!.base, z.canada.std.base, z.world.std.base], [49, 999, 129, 899, 1999, 1199, 1199]);
+  assert.equal(z.uk.std.perExtra500g, 0);
+  assert.deepEqual(normalizeShipping(DEFAULT_SHIPPING), DEFAULT_SHIPPING);
+  assert.deepEqual(normalizeShipping(null), DEFAULT_SHIPPING);
 });
 test("stock status follows stock, but pre-orders stay pre-orders", () => {
   assert.equal(stockStatus({ status: "in_stock" }, 3), "in_stock");
@@ -101,7 +129,7 @@ test("order status can only move along the allowed path", () => {
 });
 
 test("order amounts are integer minor units computed from catalogue prices", () => {
-  const r = priceOrder({ lines: [{ price: 12.99, qty: 2 }, { price: 5.5, qty: 1 }], coupon: pct, country: "India", methodId: "std" });
+  const r = priceOrder({ lines: [{ price: 12.99, qty: 2, grams: 150 }, { price: 5.5, qty: 1, grams: 150 }], coupon: pct, country: "India", methodId: "std" });
   assert.deepEqual(r.amounts, { subtotal: 3148, discount: 315, shipping: 4900, tax: 0, total: 3148 - 315 + 4900 });
   for (const v of Object.values(r.amounts)) assert.ok(Number.isInteger(v));
   const free = priceOrder({ lines: [{ price: 999, qty: 1 }], country: "India", methodId: "std" });

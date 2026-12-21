@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { shippingAfterCoupon } from "@/lib/shop";
+import { CHECKOUT_COUNTRIES, bookWeight, shippingAfterCoupon } from "@/lib/shop";
 import { shippingMethods, useCartLines, useShop, useUI, useHydrated, useData } from "@/lib/store";
 import { usePrice } from "@/lib/hooks";
 import { shopCurrency } from "@/lib/currency";
@@ -15,7 +15,7 @@ import Select from "@/components/Select";
 import { Shield, ChevronLeft } from "@/components/Icons";
 import type { Order } from "@/lib/types";
 
-const COUNTRIES = ["India", "United Kingdom", "United States", "United Arab Emirates", "Canada", "Australia", "Other"];
+const COUNTRIES = CHECKOUT_COUNTRIES;
 
 type Form = {
   email: string; phone: string; name: string; line1: string; line2: string; city: string; state: string; postcode: string; country: string;
@@ -48,7 +48,8 @@ export default function CheckoutPage() {
     setF((s) => ({ ...s, email: s.email || user?.email || "", name: s.name || a?.name || user?.name || "", ...(a && !s.line1 ? { phone: a.phone, line1: a.line1, line2: a.line2 ?? "", city: a.city, state: a.state, postcode: a.postcode, country: a.country } : {}) }));
   }, [hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const methods = useMemo(() => shippingMethods(f.country, subtotal - discount, shippingRates), [shippingRates, f.country, subtotal, discount]);
+  const grams = lines.reduce((g, l) => g + bookWeight(l.book) * l.qty, 0);
+  const methods = useMemo(() => shippingMethods(f.country, subtotal - discount, shippingRates, grams), [shippingRates, f.country, subtotal, discount, grams]);
   const method = methods.find((m) => m.id === ship) ?? methods[0];
   const allDigital = lines.length > 0 && lines.every((l) => l.book.format === "eBook");
   const shipping = allDigital ? 0 : shippingAfterCoupon(coupon, f.country, method.id, method.price);

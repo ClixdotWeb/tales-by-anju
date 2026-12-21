@@ -6,7 +6,7 @@ import type { Book, Category, Order } from "../types";
 import { seedBooks, seedCategories } from "../seed";
 import { shopCurrency, type ShopCurrency } from "../currency";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, normalizeCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, normalizeCoupon, normalizeShipping,
   type Coupon, type Customer, type Enquiry, type PreBooking, type ReturnRequest, type Review, type ShippingRates, type SiteContent,
 } from "../shop";
 
@@ -84,7 +84,7 @@ async function loadSnapshot(): Promise<Snapshot> {
   const [books, categories, shipping, content, reviews, proof] = await Promise.all([
     d.select({ data: t.books.data }).from(t.books).where(eq(t.books.deleted, false)).orderBy(asc(t.books.position), asc(t.books.createdAt)),
     d.select({ data: t.categories.data }).from(t.categories).orderBy(asc(t.categories.position), asc(t.categories.createdAt)),
-    getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING),
+    getSetting<unknown>("shipping", DEFAULT_SHIPPING).then(normalizeShipping),
     getSetting<SiteContent>("content", DEFAULT_CONTENT),
     d.select(reviewCols).from(t.reviews).where(publicReview).orderBy(desc(t.reviews.createdAt)).limit(500),
     loadSocialProof(),

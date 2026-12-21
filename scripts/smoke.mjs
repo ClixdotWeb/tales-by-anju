@@ -289,6 +289,21 @@ const couponAdmin = await admin.call("loadAdmin");
 check("admin sees how often each code was used", couponAdmin.ok && couponAdmin.data.couponUses[codes.user] === 2 && couponAdmin.data.couponUses[codes.once] === 1, JSON.stringify(couponAdmin.data?.couponUses));
 for (const c of Object.values(codes)) await admin.call("deleteCoupon", c);
 
+// --- shipping by zone and weight (admin-editable)
+const zone = (std, extra, exp, free = null) => ({ std: { base: std, perExtra500g: extra, eta: "3–6 business days", freeOver: free }, exp: exp ? { base: exp, perExtra500g: extra, eta: "1–3 business days" } : null });
+const zones = { india: zone(49, 20, 129, 999), uk: zone(899, 300, 1499), europe: zone(999, 350, 1799), canada: zone(1099, 400, null), world: zone(1199, 400, 1999) };
+check("guests can't change shipping rates", !(await new Client(rnd()).call("setShipping", zones)).ok);
+check("admin can set zone/weight rates", (await admin.call("setShipping", zones)).ok);
+check("shipping rates are validated", !(await admin.call("setShipping", { ...zones, uk: zone(-5, 0, null) })).ok);
+await admin.call("patchBook", bookId, { stock: 50, weightGrams: 1200, dimensions: { l: 24, w: 16, h: 4 } });
+const heavy = await order(new Client(rnd()));
+check("a 1.2 kg parcel to India costs 49 + 2 × 20", heavy.ok && heavy.data.shipping === 89, JSON.stringify(heavy.data?.shipping ?? heavy.error));
+const toCanada = await order(new Client(rnd()), { country: "Canada", shipMethod: "exp", address: { ...addr, city: "Toronto", state: "ON", postcode: "M5V 2T6", country: "Canada" } });
+check("Canada has no express here, so standard is used: 1099 + 2 × 400", toCanada.ok && toCanada.data.shipping === 1899 && /Canada/.test(toCanada.data.shippingMethod), JSON.stringify(toCanada.data?.shipping ?? toCanada.error));
+const policyHtml = await (await fetch(BASE + "/policies/shipping")).text();
+check("the shipping policy lists every zone", ["India", "United Kingdom", "Europe", "Canada", "Rest of the world"].every((z) => policyHtml.includes(`${z}: standard from`)));
+await admin.call("patchBook", bookId, { weightGrams: null, dimensions: null });
+
 // --- order status: paid orders only move forward, safe reinstating, every change logged
 await admin.call("patchBook", bookId, { stock: 5 });
 const so = await order(new Client(rnd()), { items: [{ id: bookId, qty: 2 }] });

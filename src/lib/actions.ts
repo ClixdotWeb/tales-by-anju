@@ -32,7 +32,7 @@ import {
 import { EMAIL_RE, isPhone, type PreBookPayload } from "./prebook";
 import type { Address, Book, Category, Order, OrderStatus, User } from "./types";
 import {
-  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, RESTOCKING_STATUSES, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
+  DEFAULT_CONTENT, DEFAULT_SHIPPING, SHIP_SCOPES, canTransition, isPaidState, CUSTOMER_CANCELLABLE, CARRIERS, RESTOCKING_STATUSES, SHIPPING_ZONES, ZONE_NAMES, bookWeight, normalizeShipping, trackingUrl, type Carrier, couponProblem, normalizeCoupon, priceOrder, stockStatus, toPublicCoupon,
   type PublicCoupon, type ShipScope,
   PREBOOK_STATUSES, REVIEW_STATUSES, type ReviewStatus, type Coupon, type Enquiry, type EnquiryStatus, type PreBooking, type PreBookStatus, type ReturnRequest, type ReturnStatus, type Review, type ShippingRates, type SiteContent,
 } from "./shop";
@@ -309,7 +309,7 @@ export async function placeOrder(input: PlaceOrderInput) {
       city: str(a.city, "City", { max: 100 }), state: str(a.state, "State", { max: 100 }),
       postcode: str(a.postcode, "Postcode", { max: 20 }), country: str(a.country, "Country", { min: 2, max: 60 }),
     };
-    const [coupons, rates] = await Promise.all([loadCoupons(), getSetting<ShippingRates>("shipping", DEFAULT_SHIPPING)]);
+    const [coupons, rates] = await Promise.all([loadCoupons(), getSetting<unknown>("shipping", DEFAULT_SHIPPING).then(normalizeShipping)]);
     const couponCode = input.coupon ? String(input.coupon).trim().toUpperCase().slice(0, 30) : null;
     const me = await getCurrentUser();
 
@@ -340,7 +340,7 @@ export async function placeOrder(input: PlaceOrderInput) {
       const allDigital = lines.every((l) => l.book.format === "eBook");
       // Every amount in integer minor units of the shop currency, from database prices only.
       const { amounts, method, shippingBeforeCoupon } = priceOrder({
-        lines: lines.map((l) => ({ price: l.book.price, qty: l.qty })), coupon, country: address.country, methodId: String(input.shipMethod), rates, allDigital,
+        lines: lines.map((l) => ({ price: l.book.price, qty: l.qty, grams: bookWeight(l.book) })), coupon, country: address.country, methodId: String(input.shipMethod), rates, allDigital,
       });
       const currency = shopCurrency();
 
@@ -585,6 +585,16 @@ async function cleanBookPatch(p: Partial<Book>): Promise<Partial<Book>> {
   if (p.language && ["Malayalam", "English", "Hindi"].includes(p.language)) out.language = p.language;
   if (p.format && ["Paperback", "Hardcover", "eBook"].includes(p.format)) out.format = p.format;
   if (p.status && ["in_stock", "preorder", "out_of_stock"].includes(p.status)) out.status = p.status;
+  if ("weightGrams" in p) out.weightGrams = p.weightGrams === null || (p.weightGrams as unknown) === "" ? null : int(p.weightGrams, "Weight (g)", 0, 20_000) || null;
+  if ("dimensions" in p) {
+    const d = p.dimensions;
+    const cm = (v: unknown, f: string) => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0 || n > 200) throw new UserError(`${f} must be 0–200 cm.`);
+      return Math.round(n * 10) / 10;
+    };
+    out.dimensions = !d || (!Number(d.l) && !Number(d.w) && !Number(d.h)) ? null : { l: cm(d.l, "Length"), w: cm(d.w, "Width"), h: cm(d.h, "Height") };
+  }
   if (typeof p.isNew === "boolean") out.isNew = p.isNew;
   if (typeof p.signed === "boolean") out.signed = p.signed;
   if (Array.isArray(p.tags)) out.tags = p.tags.filter((x): x is string => typeof x === "string").map((x) => x.trim().slice(0, 40)).filter(Boolean).slice(0, 20);
@@ -750,7 +760,18 @@ export async function deleteCoupon(code: string) {
 export async function setShipping(r: ShippingRates) {
   return act<ShippingRates>(async () => {
     await requireAdmin();
-    const clean = Object.fromEntries(Object.keys(DEFAULT_SHIPPING).map((k) => [k, money(r[k as keyof ShippingRates], "Rate", 0, 1_000_000)])) as ShippingRates;
+    const clean = {} as ShippingRates;
+    for (const z of SHIPPING_ZONES) {
+      const zr = r?.[z];
+      if (!zr?.std) throw new UserError(`Shipping rates for ${ZONE_NAMES[z]} are missing.`);
+      const rate = (x: { base?: unknown; perExtra500g?: unknown; eta?: unknown } | null | undefined, what: string) => ({
+        base: money(x?.base, `${ZONE_NAMES[z]} ${what} price`, 0, 100_000),
+        perExtra500g: money(x?.perExtra500g ?? 0, `${ZONE_NAMES[z]} ${what} extra 500 g`, 0, 100_000),
+        eta: str(x?.eta, `${ZONE_NAMES[z]} ${what} delivery time`, { min: 1, max: 60 }),
+      });
+      const freeOver = zr.std.freeOver === null || zr.std.freeOver === undefined || String(zr.std.freeOver) === "" ? null : money(zr.std.freeOver, `${ZONE_NAMES[z]} free-shipping threshold`, 0, 10_000_000);
+      clean[z] = { std: { ...rate(zr.std, "standard"), freeOver }, exp: zr.exp ? rate(zr.exp, "express") : null };
+    }
     await putSetting("shipping", clean);
     return clean;
   });

@@ -12,7 +12,7 @@ import { resizeImage } from "@/lib/image";
 import { Plus, Trash } from "../Icons";
 
 const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-const EMPTY = { title: "", titleEn: "", author: "", category: "novels", language: "English", format: "Paperback", price: "", compareAt: "", stock: "10", pages: "", publisher: "", isbn: "", description: "", descriptionMl: "" };
+const EMPTY = { title: "", titleEn: "", author: "", category: "novels", language: "English", format: "Paperback", price: "", compareAt: "", stock: "10", pages: "", weight: "", dimL: "", dimW: "", dimH: "", publisher: "", isbn: "", description: "", descriptionMl: "" };
 type F = typeof EMPTY;
 
 
@@ -79,7 +79,9 @@ export default function AddBookForm() {
       price: Number(f.price), compareAt: f.compareAt ? Number(f.compareAt) : null,
       rating: 0, reviewCount: 0, stock, status: stock > 0 ? "in_stock" : "out_of_stock",
       isNew: true, signed: false, tags: ["new"], description: f.description.trim(), descriptionMl: f.descriptionMl.trim() || null,
-      pages: Number(f.pages) || 0, publisher: f.publisher.trim() || "Not listed", isbn: f.isbn.trim() || "Not listed",
+      pages: Number(f.pages) || 0, publisher: f.publisher.trim() || "Not listed",
+      weightGrams: Number(f.weight) || null,
+      dimensions: f.dimL || f.dimW || f.dimH ? { l: Number(f.dimL) || 0, w: Number(f.dimW) || 0, h: Number(f.dimH) || 0 } : null, isbn: f.isbn.trim() || "Not listed",
       publishedAt: new Date().toISOString().slice(0, 10), releaseDate: null, sold: 0,
       cover: cover?.url ?? catalog[0].cover, backCover: cover?.url ?? catalog[0].backCover, coverRatio: cover?.ratio,
     };
@@ -123,6 +125,10 @@ export default function AddBookForm() {
           <div><label htmlFor="nb-format" className="label">Format</label><Select id="nb-format" value={f.format} options={["Paperback", "Hardcover", "eBook"]} onChange={(v) => setF({ ...f, format: v })} /></div>
           {field("publisher", "Publisher (optional)")}
           {field("pages", "Pages (optional)", { type: "number" })}
+          {field("weight", "Shipping weight in g (optional)", { type: "number", placeholder: "400 if empty" })}
+          {field("dimL", "Length cm (optional)", { type: "number" })}
+          {field("dimW", "Width cm (optional)", { type: "number" })}
+          {field("dimH", "Height cm (optional)", { type: "number" })}
           {field("isbn", "ISBN (optional)", { wide: true })}
         </Section>
 

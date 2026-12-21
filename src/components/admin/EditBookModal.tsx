@@ -13,13 +13,15 @@ const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a
 type Form = {
   title: string; titleEn: string; author: string; category: string; language: string; format: string;
   price: string; compareAt: string; stock: string; status: StockStatus; pages: string; publisher: string;
+  weight: string; dimL: string; dimW: string; dimH: string;
   isbn: string; description: string; descriptionMl: string;
 };
 
 const toForm = (b: Book): Form => ({
   title: b.title, titleEn: b.titleEn ?? "", author: b.author, category: b.category, language: b.language, format: b.format,
   price: String(b.price), compareAt: b.compareAt ? String(b.compareAt) : "", stock: String(b.stock), status: b.status,
-  pages: String(b.pages), publisher: b.publisher, isbn: b.isbn, description: b.description, descriptionMl: b.descriptionMl ?? "",
+  pages: String(b.pages), publisher: b.publisher,
+  weight: b.weightGrams ? String(b.weightGrams) : "", dimL: b.dimensions ? String(b.dimensions.l) : "", dimW: b.dimensions ? String(b.dimensions.w) : "", dimH: b.dimensions ? String(b.dimensions.h) : "", isbn: b.isbn, description: b.description, descriptionMl: b.descriptionMl ?? "",
 });
 
 /** Full edit form for one book. Saves through the store's patchBook, so changes show across the shop. */
@@ -58,7 +60,9 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
       title: f.title.trim(), titleEn: f.titleEn.trim() || null, author: f.author.trim(), authorSlug: slugify(f.author),
       category: f.category, language: f.language as Book["language"], format: f.format as Book["format"],
       price: m(f.price), compareAt: f.compareAt ? m(f.compareAt) : null, stock: n(f.stock), status: f.status,
-      pages: f.pages ? n(f.pages) : book.pages, publisher: f.publisher.trim(), isbn: f.isbn.trim() || "Not listed",
+      pages: f.pages ? n(f.pages) : book.pages, publisher: f.publisher.trim(),
+      weightGrams: f.weight ? n(f.weight) : null,
+      dimensions: f.dimL || f.dimW || f.dimH ? { l: Number(f.dimL) || 0, w: Number(f.dimW) || 0, h: Number(f.dimH) || 0 } : null, isbn: f.isbn.trim() || "Not listed",
       description: f.description.trim(), descriptionMl: f.descriptionMl.trim() || null,
     });
     if (!saved) return;
@@ -116,6 +120,10 @@ export default function EditBookModal({ book, onClose }: { book: Book | null; on
             />
           </div>
           {field("pages", "Pages", "number")}
+          {field("weight", "Shipping weight (g)", "number")}
+          {field("dimL", "Length (cm)", "number")}
+          {field("dimW", "Width (cm)", "number")}
+          {field("dimH", "Height (cm)", "number")}
           {field("publisher", "Publisher")}
           {field("isbn", "ISBN", "text", true)}
           <div className="sm:col-span-2">
