@@ -8,6 +8,7 @@ import type { Book } from "@/lib/types";
 import { useCatalog, useCategories, useHydrated } from "@/lib/store";
 import { authorsOf, discountPct, search, sortBooks, sortOptions, type SortKey } from "@/lib/books";
 import { usePrice } from "@/lib/hooks";
+import { shopCurrency } from "@/lib/currency";
 import ProductCard, { ProductCardSkeleton } from "../ProductCard";
 import Overlay from "../Overlay";
 import Select from "../Select";
@@ -68,7 +69,9 @@ export default function ShopView({ fixedCategory, query, preorderOnly }: { fixed
     return l;
   }, [catalog, fixedCategory, query, preorderOnly]);
 
-  const maxPrice = useMemo(() => Math.ceil(Math.max(1000, ...base.map((b) => b.price)) / 50) * 50, [base]);
+  // Slider scale in the shop currency: rupee prices run to the hundreds, pound/euro prices to tens.
+  const scale = shopCurrency() === "INR" ? { floor: 1000, round: 50, step: 10 } : { floor: 20, round: 5, step: 1 };
+  const maxPrice = useMemo(() => Math.ceil(Math.max(scale.floor, ...base.map((b) => b.price)) / scale.round) * scale.round, [base, scale.floor, scale.round]);
 
   const initial = (): Filters => ({
     category: list(params.get("category")),
@@ -177,7 +180,7 @@ export default function ShopView({ fixedCategory, query, preorderOnly }: { fixed
                 type="range"
                 min={0}
                 max={maxPrice}
-                step={10}
+                step={scale.step}
                 value={f.price[k]}
                 aria-label={k === 0 ? "Minimum price" : "Maximum price"}
                 onChange={(e) => {
