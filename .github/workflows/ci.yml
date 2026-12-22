@@ -25,7 +25,9 @@ jobs:
       NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: pk_test_ci_fake
       STRIPE_WEBHOOK_SECRET: whsec_ci_fake_secret
       STRIPE_API_BASE: http://localhost:12111
+      FAKE_STRIPE_WEBHOOK_URL: http://localhost:3000/api/stripe/webhook
       SHOP_CURRENCY: INR
+      CRON_SECRET: ci-cron-secret-0123456789abcdef
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,8 +42,15 @@ jobs:
           npx next start -p 3000 > server.log 2>&1 &
           for i in $(seq 1 60); do curl -fs http://localhost:3000/api/health | grep -q '"db":"up"' && exit 0; sleep 2; done
           cat server.log; exit 1
-      - name: Smoke test (orders, stock, accounts, headers)
+      - name: Smoke test (orders, payments, stock, accounts, headers, jobs)
         run: npm run test:smoke
+      - name: Browser for the end-to-end test
+        run: npx playwright-core install --with-deps chromium
+      - name: End-to-end test (browse → cart → fake Stripe → webhook → admin ships and delivers)
+        run: |
+          # The smoke test's logins count towards the admin's login limit (stored in Postgres): start fresh.
+          node -e "const m=require('postgres');const pg=m.default??m;const s=pg(process.env.DATABASE_URL);s\`delete from rate_limits\`.finally(()=>s.end())"
+          npm run test:e2e
       - name: Server log on failure
         if: failure()
         run: cat server.log

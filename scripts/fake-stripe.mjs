@@ -5,12 +5,28 @@
  *   node scripts/fake-stripe.mjs            (listens on FAKE_STRIPE_PORT, default 12111)
  *
  * Supports: coupons.create, checkout.sessions.create / retrieve / expire, refunds.create, plus test helpers:
+ *   GET  /pay/:id                → a stand-in for Stripe's hosted payment page (for the browser e2e test): "Pay" marks
+ *                                  the session paid, sends a signed checkout.session.completed webhook to
+ *                                  FAKE_STRIPE_WEBHOOK_URL (signed with STRIPE_WEBHOOK_SECRET) and redirects to success_url;
+ *                                  "Back" goes to cancel_url.
  *   GET  /__test/sessions/:id   → the stored session (to build webhook events from)
  *   POST /__test/reset
  * Honours Idempotency-Key like Stripe (same key → same response).
  */
 import http from "node:http";
 import crypto from "node:crypto";
+
+const WEBHOOK_URL = process.env.FAKE_STRIPE_WEBHOOK_URL || "http://localhost:3000/api/stripe/webhook";
+const WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
+/** Sends an event to the shop's webhook the way Stripe signs it. */
+async function sendWebhook(type, object) {
+  const payload = JSON.stringify({ id: `evt_fake_${crypto.randomBytes(8).toString("hex")}`, object: "event", type, created: Math.floor(Date.now() / 1000), data: { object } });
+  const t = Math.floor(Date.now() / 1000);
+  const sig = crypto.createHmac("sha256", WEBHOOK_SECRET).update(`${t}.${payload}`).digest("hex");
+  const r = await fetch(WEBHOOK_URL, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": `t=${t},v1=${sig}` }, body: payload });
+  return r.status;
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 const PORT = Number(process.env.FAKE_STRIPE_PORT) || 12111;
 const id = (p) => `${p}_test_${crypto.randomBytes(9).toString("hex")}`;
@@ -82,6 +98,25 @@ http.createServer((req, res) => {
   req.on("data", (c) => (body += c));
   req.on("end", () => {
     const url = new URL(req.url, "http://x");
+    // Fake hosted payment page (browser e2e).
+    const pay = /^\/pay\/([^/]+)(\/confirm|\/back)?$/.exec(url.pathname);
+    if (pay) {
+      const s = sessions.get(pay[1]);
+      if (!s) { res.writeHead(404); return res.end("No such session"); }
+      if (pay[2] === "/confirm" && req.method === "POST") {
+        s.status = "complete"; s.payment_status = "paid";
+        return void sendWebhook("checkout.session.completed", s).then((st) => {
+          res.writeHead(303, { location: s.success_url.replace("{CHECKOUT_SESSION_ID}", s.id), "x-webhook-status": String(st) });
+          res.end();
+        });
+      }
+      if (pay[2] === "/back") { res.writeHead(303, { location: s.cancel_url }); return res.end(); }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      return res.end(`<!doctype html><title>Fake Stripe Checkout</title><h1>Fake Stripe Checkout</h1>
+        <p>Pay <strong data-amount="${s.amount_total}">${esc((s.amount_total / 100).toFixed(2))} ${esc(s.currency.toUpperCase())}</strong> for ${esc(s.client_reference_id)}</p>
+        <form method="post" action="/pay/${esc(s.id)}/confirm"><button>Pay</button></form>
+        <a href="/pay/${esc(s.id)}/back">Back</a>`);
+    }
     const key = req.headers["idempotency-key"];
     const send = (status, obj) => { res.writeHead(status, { "content-type": "application/json", "request-id": id("req") }); res.end(JSON.stringify(obj)); };
     if (key && idem.has(key)) return send(...idem.get(key));

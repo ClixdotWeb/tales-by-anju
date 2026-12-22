@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
     "test:smoke": "node scripts/smoke.mjs",
-    "stripe:fake": "node scripts/fake-stripe.mjs"
+    "stripe:fake": "node scripts/fake-stripe.mjs",
+    "test:e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
     "@sentry/nextjs": "^11.28.0",
