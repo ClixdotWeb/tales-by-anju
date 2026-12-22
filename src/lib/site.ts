@@ -26,7 +26,6 @@ export const site = {
   // Shop location (54°57'00.1"N 1°36'58.3"W)
   mapUrl: "https://www.google.com/maps/place/54.9500198,-1.6162009/@54.9500198,-1.6187758,17z",
   mapEmbed: "https://maps.google.com/maps?q=54.9500198,-1.6162009&z=16&output=embed",
-  freeShippingThreshold: 999, // INR
 };
 
 export const nav = [

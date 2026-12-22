@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function BookPage({ params }: Props) {
   const { slug } = await params;
-  const { books, categories } = await getSnapshot();
+  const { books, categories, currency } = await getSnapshot();
   const book = getBook(books, slug);
   if (!book) notFound(); // a real 404, so search engines drop unknown addresses
 
@@ -47,7 +47,7 @@ export default async function BookPage({ params }: Props) {
     offers: {
       "@type": "Offer",
       price: book.price,
-      priceCurrency: "INR",
+      priceCurrency: currency,
       url: `${site.url}/book/${book.slug}`,
       availability: `https://schema.org/${book.status === "in_stock" ? "InStock" : book.status === "preorder" ? "PreOrder" : "OutOfStock"}`,
     },

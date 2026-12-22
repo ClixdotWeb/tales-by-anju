@@ -6,6 +6,8 @@ import clsx from "clsx";
 import Overlay from "../Overlay";
 import { QtyStepper } from "../ui";
 import { usePrice } from "@/lib/hooks";
+import { shopCurrency } from "@/lib/currency";
+import { fromInr } from "@/lib/priceConvert";
 import { addPreBooking } from "@/lib/actions";
 import { EMAIL_RE, FEATURED_PREBOOKS, isPhone, type FeaturedPreBook } from "@/lib/prebook";
 import { Confirmation, FieldError } from "./shared";
@@ -149,6 +151,8 @@ function PreBookModal({ book, onClose }: { book: FeaturedPreBook | null; onClose
 /** Option 1: featured upcoming books, each with its own direct pre-book button. */
 export default function FeaturedPreBooks({ books = FEATURED_PREBOOKS }: { books?: FeaturedPreBook[] }) {
   const price = usePrice();
+  // Prices in this list are written in rupees; shown in the shop currency (hidden when there's no conversion rate).
+  const shown = (inr: number) => fromInr(inr, shopCurrency());
   const [open, setOpen] = useState<FeaturedPreBook | null>(null);
   const close = useCallback(() => setOpen(null), []);
 
@@ -161,9 +165,9 @@ export default function FeaturedPreBooks({ books = FEATURED_PREBOOKS }: { books?
             <h3 className="mt-5 text-xl font-bold leading-snug">{b.title}</h3>
             <p className="text-sm text-muted">by {b.author}</p>
             {b.description && <p className="mt-2 text-sm text-ink/80">{b.description}</p>}
-            {(b.price != null || b.releaseDate) && (
+            {((b.price != null && shown(b.price) != null) || b.releaseDate) && (
               <dl className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-                {b.price != null && (<><dt className="sr-only">Price</dt><dd className="text-lg font-bold">{price(b.price)}</dd></>)}
+                {b.price != null && shown(b.price) != null && (<><dt className="sr-only">Price</dt><dd className="text-lg font-bold">{price(shown(b.price)!)}</dd></>)}
                 {b.releaseDate && (<><dt className="sr-only">Expected release</dt><dd className="text-muted">Expected {fmtDate(b.releaseDate)}</dd></>)}
               </dl>
             )}

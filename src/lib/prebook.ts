@@ -5,7 +5,7 @@ import type { PreBookLine, PreBookType } from "./shop";
    Edit this list to change the books in "Pre-book Now" on /pre-order.
    Add, remove or reorder entries; the page layout adapts (2–3 look best).
    - cover:       path in /public (e.g. "/covers/my-book.jpg"). Leave out for a placeholder.
-   - price:       in INR (shown in the visitor's currency). Optional.
+   - price:       in rupees (INR); shown converted to the shop currency (see src/lib/priceConvert.ts). Optional.
    - releaseDate: "YYYY-MM-DD". Optional.
    ===================================================================== */
 export type FeaturedPreBook = {

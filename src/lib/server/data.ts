@@ -31,12 +31,12 @@ export type Snapshot = {
 
 /** Production without a working database: nothing to show, and the layout shows the maintenance page. */
 const MAINTENANCE: Snapshot = {
-  currency: "INR", taxAtCheckout: false, returnWindowDays: 7, books: [], categories: [], shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [], maintenance: true,
+  currency: shopCurrency(), taxAtCheckout: false, returnWindowDays: 7, books: [], categories: [], shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [], maintenance: true,
 };
 
 /** Development without a database: the starting catalogue, read-only. */
 const FALLBACK: Snapshot = {
-  currency: "INR", taxAtCheckout: false, returnWindowDays: 7, books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
+  currency: shopCurrency(), taxAtCheckout: false, returnWindowDays: 7, books: seedBooks, categories: seedCategories, shipping: DEFAULT_SHIPPING, content: DEFAULT_CONTENT, reviews: [],
 };
 
 export async function getSetting<T>(key: "coupons" | "shipping" | "content", fallback: T): Promise<T> {
@@ -110,7 +110,7 @@ async function loadSnapshot(): Promise<Snapshot> {
   };
 }
 
-const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v1"], { tags: [STORE_TAG], revalidate: 300 });
+const cachedSnapshot = unstable_cache(loadSnapshot, ["snapshot-v2"], { tags: [STORE_TAG], revalidate: 300 });
 
 /** Cached catalogue; admin changes clear the cache straight away. */
 export async function getSnapshot(): Promise<Snapshot> {

@@ -13,6 +13,7 @@ import { MAX_PASSWORD, MIN_ADMIN_PASSWORD } from "../passwordRules";
 /** settings row remembering which ADMIN_RESET_PASSWORD was already applied (email + bcrypt hash, never the password). */
 const RESET_MARKER = "admin_password_reset";
 import { seedDemoAllowed } from "./seedPolicy";
+import { convertCatalogueCurrencyOnce } from "./priceCurrency";
 
 const seedReason = () => (process.env.NODE_ENV !== "production" ? `NODE_ENV=${process.env.NODE_ENV ?? "unset"}` : "SEED_DEMO=true");
 
@@ -64,6 +65,9 @@ async function run(d: ReturnType<typeof drizzle<typeof schema>>) {
     .onConflictDoNothing()
     .returning({ key: settings.key });
   if (inserted.length) console.warn(`[seed] Added default settings: ${inserted.map((r) => r.key).join(", ")}${inserted.some((r) => r.key === "coupons") ? (demo ? " (with demo coupons)" : " (no coupons)") : ""}.`);
+
+  // Prices were entered in rupees; a shop selling in another currency gets them converted once.
+  await convertCatalogueCurrencyOnce(d);
 
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;

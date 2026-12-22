@@ -12,8 +12,8 @@ export interface Book {
   category: string;
   language: Language;
   format: Format;
-  price: number; // INR
-  compareAt: number | null; // INR regular price when on sale
+  price: number; // shop currency (SHOP_CURRENCY), major units
+  compareAt: number | null; // regular price when on sale, same currency
   rating: number;
   reviewCount: number;
   stock: number;

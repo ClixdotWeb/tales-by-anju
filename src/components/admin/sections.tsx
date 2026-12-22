@@ -13,6 +13,13 @@ import { MIN_ADMIN_PASSWORD } from "@/lib/passwordRules";
 import TwoFactor from "./TwoFactor";
 import { RETURN_TRANSITIONS, opsMetrics, ORDER_EXCEPTIONS, ORDER_FLOW, SHIP_SCOPES, SHIPPING_ZONES, ZONE_NAMES, normalizeShipping, type ZoneId, type ZoneRates, countsAsRevenue, netMinor, revenueByCurrency, normalizeCoupon, type ShipScope } from "@/lib/shop";
 import { currencySymbol, formatMinor, formatPrice, shopCurrency } from "@/lib/currency";
+import { convertShipping, inrRate } from "@/lib/priceConvert";
+
+/** The starting shipping rates (written in rupees) in the shop currency. */
+const defaultShippingFor = (c: string) => {
+  const rate = c === "INR" ? null : inrRate(c);
+  return rate ? convertShipping(DEFAULT_SHIPPING, rate) : DEFAULT_SHIPPING;
+};
 import Select from "../Select";
 import Overlay from "../Overlay";
 import { Stars } from "../ui";
@@ -316,7 +323,7 @@ export function ShippingSection() {
         </fieldset>
       ))}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-        <button type="button" onClick={() => setR(DEFAULT_SHIPPING)} className="btn-ghost ring-1 ring-ink/10">Restore defaults</button>
+        <button type="button" onClick={() => setR(defaultShippingFor(shopCurrency()))} className="btn-ghost ring-1 ring-ink/10">Restore defaults</button>
         <button className="btn-gold px-8">Save rates</button>
       </div>
       <p className="text-xs text-muted">Checkout, the cart&apos;s free-shipping bar, the shipping policy and the order totals use these rates straight away.</p>

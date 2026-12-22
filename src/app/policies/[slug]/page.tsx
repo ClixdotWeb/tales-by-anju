@@ -36,7 +36,7 @@ const CONTENT: Record<string, { h: string; p?: string[]; ul?: string[] }[]> = {
     { h: "Cancellations by us", p: ["We may cancel an order if a book is unavailable or was listed at the wrong price. We'll tell you straight away and refund anything you've paid."] },
   ],
   terms: [
-    { h: "Using this site", p: ["By placing an order you agree to these terms. Prices are shown in INR. Amounts in other currencies are estimates for your convenience."] },
+    { h: "Using this site", p: ["By placing an order you agree to these terms. Prices are shown in the shop's currency, next to every price. If the secure payment page offers your own currency, it shows the exact amount before you pay."] },
     { h: "Orders", p: ["We may cancel an order if an item is unavailable or the price was listed incorrectly. If so, we refund you in full."] },
     { h: "Pre-orders", p: ["Release dates are set by publishers and can change. We'll let you know about any delay, and you can cancel for a full refund before your order ships."] },
     { h: "Contact", p: [`Questions? Email ${site.email} or call ${site.phone}.`] },
